@@ -471,4 +471,14 @@ export async function isOnboarded(): Promise<boolean> {
 export async function finishOnboarding() {
   const m = await getMeta();
   await m.runAsync("INSERT OR REPLACE INTO kv(key,value) VALUES('onboarded','1')");
+  await m.runAsync("INSERT OR REPLACE INTO kv(key,value) VALUES('intro_paywall','1')");
+}
+export async function introPaywallPending(): Promise<boolean> {
+  const m = await getMeta();
+  const r = await m.getFirstAsync<{ value: string }>("SELECT value FROM kv WHERE key='intro_paywall'");
+  return r?.value === '1';
+}
+export async function clearIntroPaywall() {
+  const m = await getMeta();
+  await m.runAsync("INSERT OR REPLACE INTO kv(key,value) VALUES('intro_paywall','0')");
 }

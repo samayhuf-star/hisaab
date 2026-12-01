@@ -5,6 +5,8 @@ import { listParties, recordPayment, saveItem, saveParty, getSetting, setSetting
 import { enableDueReminders, refreshDueReminder } from '../lib/reminders';
 import { isValidGstin } from '../lib/gst';
 import { openCustomerCenter, openPaywall, restore } from '../premium';
+import { PRIVACY_URL, TERMS_URL } from '../lib/legal';
+import { subscriptionDisclosure } from '../lib/plans';
 import { onScan } from '../lib/scan';
 
 const Wrap = ({ children }: { children: React.ReactNode }) => (
@@ -176,10 +178,10 @@ export function SettingsScreen({ navigation }: any) {
       <Btn kind="ghost" label="Manage subscription" onPress={openCustomerCenter} />
       <Btn kind="ghost" label="Restore purchases" onPress={async () => { const r = await restore(); Alert.alert(r ? 'Premium restored' : 'Nothing to restore'); }} />
       <Card>
-        <Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted }}>Premium starts with a 7-day free trial, then renews automatically at the price shown on the Premium screen until you cancel. Cancel any time in your Apple ID subscription settings, at least 24 hours before the period ends.</Text>
+        <Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted, lineHeight: 18 }}>{subscriptionDisclosure(Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'other')}</Text>
         <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
-          <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL('https://machine.esamay.live/hisaab/terms')}><Text style={{ fontFamily: F.semi, fontSize: 12, color: C.green }}>Terms of Use</Text></Pressable>
-          <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL('https://machine.esamay.live/hisaab/privacy')}><Text style={{ fontFamily: F.semi, fontSize: 12, color: C.green }}>Privacy Policy</Text></Pressable>
+          <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL(TERMS_URL)}><Text style={{ fontFamily: F.semi, fontSize: 12, color: C.green }}>Terms of Use</Text></Pressable>
+          <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL(PRIVACY_URL)}><Text style={{ fontFamily: F.semi, fontSize: 12, color: C.green }}>Privacy Policy</Text></Pressable>
         </View>
       </Card>
       <Card><Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted }}>Your data stays on this phone. Use Backup to export a copy.</Text></Card>

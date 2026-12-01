@@ -1,6 +1,8 @@
 import { Platform } from 'react-native';
-import Purchases, { CustomerInfo } from 'react-native-purchases';
-import RevenueCatUI, { PAYWALL_RESULT } from 'react-native-purchases-ui';
+import Purchases, { CustomerInfo, PURCHASES_ERROR_CODE, PurchasesPackage } from 'react-native-purchases';
+import RevenueCatUI from 'react-native-purchases-ui';
+import { buildOffers, collectPackages, PlanOffer } from './lib/plans';
+import { presentPaywall } from './paywallBridge';
 
 export const ENTITLEMENT = 'premium';
 export const FREE_BILLS_PER_MONTH = 50;
@@ -25,26 +27,52 @@ export async function hasPremium(): Promise<boolean> {
   try { return isPremium(await Purchases.getCustomerInfo()); } catch { return false; }
 }
 
-/** Shows RevenueCat's paywall when the free limit is hit. Returns true if the user may continue. */
+export async function loadPlanOffers(): Promise<PlanOffer<PurchasesPackage>[]> {
+  if (!configured) return buildOffers<PurchasesPackage>([]);
+  try {
+    const offerings = await Purchases.getOfferings();
+    return buildOffers(collectPackages(offerings));
+  } catch {
+    return buildOffers<PurchasesPackage>([]);
+  }
+}
+
+export function purchaseWasCancelled(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const e = error as { userCancelled?: boolean | null; code?: string };
+  return e.userCancelled === true || e.code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR;
+}
+
+export function purchaseErrorMessage(error: unknown): string {
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message.trim()) return message.trim();
+  }
+  return 'Something went wrong. Please try again.';
+}
+
+export async function purchasePlan(pkg: PurchasesPackage): Promise<boolean> {
+  const { customerInfo } = await Purchases.purchasePackage(pkg);
+  return isPremium(customerInfo);
+}
+
+/** Shows the paywall when the free limit is hit. Returns true if the user may continue. */
 export async function ensureCanBill(billsThisMonth: number): Promise<boolean> {
   if (billsThisMonth < FREE_BILLS_PER_MONTH) return true;
   if (!configured) return true; // no key in this build: never block the user
   if (await hasPremium()) return true;
-  try {
-    const r = await RevenueCatUI.presentPaywallIfNeeded({ requiredEntitlementIdentifier: ENTITLEMENT });
-    return r === PAYWALL_RESULT.PURCHASED || r === PAYWALL_RESULT.RESTORED || r === PAYWALL_RESULT.NOT_PRESENTED;
-  } catch { return false; }
+  if (await presentPaywall()) return true;
+  return hasPremium();
 }
 
 export async function openPaywall() {
-  if (!configured) return;
-  try { await RevenueCatUI.presentPaywall(); } catch { /* ignore */ }
+  await presentPaywall();
 }
 export async function openCustomerCenter() {
   if (!configured) return;
   try { await RevenueCatUI.presentCustomerCenter(); } catch { /* ignore */ }
 }
-export async function restore() {
+export async function restore(): Promise<boolean | null> {
   if (!configured) return null;
   try { return isPremium(await Purchases.restorePurchases()); } catch { return null; }
 }
