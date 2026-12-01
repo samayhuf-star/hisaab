@@ -1,6 +1,8 @@
 const storeProfiles = new Set(['production', 'preview']);
 
-/** OneSignal plugin first, with APNs mode matching the EAS profile. App ID stays PENDING until it is set. */
+const ONESIGNAL_APP_ID = '76710351-f07a-47af-afee-275a0679441f';
+
+/** OneSignal plugin first, with APNs mode matching the EAS profile. */
 module.exports = ({ config }) => {
   const profile = process.env.EAS_BUILD_PROFILE || '';
   const storeBuild = storeProfiles.has(profile);
@@ -12,6 +14,7 @@ module.exports = ({ config }) => {
     ? process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID.trim()
     : '';
   const extraId = typeof config.extra?.oneSignalAppId === 'string' ? config.extra.oneSignalAppId.trim() : '';
+  const usable = (value) => value && value.toUpperCase() !== 'PENDING' ? value : '';
   const modes = config.ios?.infoPlist?.UIBackgroundModes ?? [];
   const backgroundModes = modes.includes('remote-notification') ? modes : [...modes, 'remote-notification'];
 
@@ -30,7 +33,7 @@ module.exports = ({ config }) => {
     },
     extra: {
       ...config.extra,
-      oneSignalAppId: fromEnv || extraId || 'PENDING',
+      oneSignalAppId: usable(fromEnv) || usable(extraId) || ONESIGNAL_APP_ID,
     },
     plugins: [
       [
