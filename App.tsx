@@ -8,15 +8,16 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import { Fraunces_700Bold } from '@expo-google-fonts/fraunces';
-import { isOnboarded, subscribe } from './src/db';
+import { clearIntroPaywall, introPaywallPending, isOnboarded, subscribe } from './src/db';
 import { refreshDueReminder } from './src/lib/reminders';
 import OnboardingScreen from './src/screens/OnboardingScreen';
 import VoiceAssistant from './src/components/VoiceAssistant';
 import ScanScreen from './src/screens/ScanScreen';
 import { C, F, Icon } from './src/ui';
-import { initPurchases } from './src/premium';
-
-initPurchases();
+import { hasPremium, initPurchases } from './src/premium';
+import { initOneSignal } from './src/onesignal';
+import { presentPaywall } from './src/paywallBridge';
+import PaywallHost from './src/components/PaywallHost';
 import HomeScreen from './src/screens/HomeScreen';
 import NewBillScreen from './src/screens/NewBillScreen';
 import ShareScreen from './src/screens/ShareScreen';
@@ -25,6 +26,9 @@ import ItemsScreen from './src/screens/ItemsScreen';
 import ReportsScreen from './src/screens/ReportsScreen';
 import BackupScreen from './src/screens/BackupScreen';
 import { AddItemScreen, AddPartyScreen, PaymentScreen, SettingsScreen } from './src/screens/FormScreens';
+
+initPurchases();
+initOneSignal();
 
 const navRef = createNavigationContainerRef<any>();
 const Tab = createBottomTabNavigator();
@@ -49,13 +53,40 @@ export default function App() {
   const [ok] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, SpaceGrotesk_700Bold, Fraunces_700Bold });
   const [onb, setOnb] = useState<boolean | null>(null);
   const [route, setRoute] = useState('Tabs');
-  useEffect(() => { isOnboarded().then(setOnb).catch(() => setOnb(true)); }, []);
+  useEffect(() => {
+    if (!ok) return;
+    let active = true;
+    (async () => {
+      try {
+        const done = await isOnboarded();
+        if (!active) return;
+        if (!done) { setOnb(false); return; }
+        if ((await introPaywallPending()) && !(await hasPremium())) {
+          if (!active) return;
+          await presentPaywall();
+          if (!active) return;
+        }
+        if (!active) return;
+        if (await introPaywallPending()) await clearIntroPaywall();
+        if (active) setOnb(true);
+      } catch {
+        if (active) setOnb(true);
+      }
+    })();
+    return () => { active = false; };
+  }, [ok]);
   useEffect(() => { refreshDueReminder().catch(() => {}); return subscribe(() => { refreshDueReminder().catch(() => {}); }); }, []);
-  if (!ok || onb === null) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={C.green} /></View>;
-  if (!onb) return <SafeAreaProvider><OnboardingScreen onDone={() => setOnb(true)} /><StatusBar style="dark" /></SafeAreaProvider>;
+  async function finishOnboarding() {
+    if (!(await hasPremium())) await presentPaywall();
+    await clearIntroPaywall();
+    setOnb(true);
+  }
   const hdr = { headerTitleStyle: { fontFamily: F.bold }, headerTintColor: C.ink, headerStyle: { backgroundColor: C.bg }, headerShadowVisible: false };
-  return (
-    <SafeAreaProvider>
+  let body: React.ReactNode;
+  if (!ok || onb === null) body = <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={C.green} /></View>;
+  else if (!onb) body = <OnboardingScreen onDone={() => { void finishOnboarding(); }} />;
+  else body = (
+    <>
       <NavigationContainer ref={navRef} onStateChange={() => setRoute(navRef.getCurrentRoute()?.name || 'Tabs')} onReady={() => setRoute(navRef.getCurrentRoute()?.name || 'Tabs')}>
         <Stack.Navigator screenOptions={hdr}>
           <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
@@ -74,7 +105,14 @@ export default function App() {
           else if (c.kind === 'party') navRef.navigate('AddParty', { prefill: c.party, at: Date.now() });
         }} />
       )}
-      <StatusBar style="dark" />
+    </>
+  );
+  return (
+    <SafeAreaProvider>
+      <PaywallHost>
+        {body}
+        <StatusBar style="dark" />
+      </PaywallHost>
     </SafeAreaProvider>
   );
 }
