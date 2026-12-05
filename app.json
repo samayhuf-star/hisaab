@@ -92,10 +92,10 @@
       ]
     ],
     "scheme": "hisaab",
-    "owner": "krosz",
+    "owner": "krosz-ios",
     "extra": {
       "eas": {
-        "projectId": "a899980a-8fe4-4f80-af89-2430710b2eac"
+        "projectId": "9880d37e-6932-4393-8a37-bbe670bf0a7e"
       },
       "privacyPolicyUrl": "https://machine.esamay.live/hisaab/privacy",
       "oneSignalAppId": "76710351-f07a-47af-afee-275a0679441f"
