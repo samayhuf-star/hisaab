@@ -26,7 +26,7 @@ function Hero({ kind }: { kind: number }) {
 }
 
 const SLIDES = [
-  { t: 'Bill the way you talk', b: 'Say or type "Gupta ji ko 20 bulb ka bill". Hisaab fills in the items, GST and total.' },
+  { t: 'Bill the way you talk', b: 'Say or type "Gupta ji ko 20 bulb ka bill". Bahi Khaata fills in the items, GST and total.' },
   { t: 'Send it. Get paid.', b: 'Share the bill on WhatsApp with a UPI link and QR. You mark it paid when the money arrives.' },
   { t: 'Your hisaab stays yours', b: 'Works offline. Your data is kept on your phone, with backups you can export.' },
 ];

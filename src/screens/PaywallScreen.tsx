@@ -78,7 +78,7 @@ export default function PaywallScreen({ onClose, onUnlocked }: { onClose: () => 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <Text style={{ fontFamily: H, fontSize: 28, color: C.ink, flex: 1 }} accessibilityRole="header">Hisaab Premium</Text>
+        <Text style={{ fontFamily: H, fontSize: 28, color: C.ink, flex: 1 }} accessibilityRole="header">Bahi Khaata Premium</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={8} style={{ minHeight: 44, minWidth: 44, alignItems: 'flex-end', justifyContent: 'center' }}>
           <Text style={{ fontFamily: F.semi, fontSize: 16, color: C.muted }}>Close</Text>
         </Pressable>

@@ -37,7 +37,7 @@ export default function VoiceAssistant({ onCommand }: { onCommand: (c: ReturnTyp
   async function start() {
     setOpen(true); setHeard(''); setMsg(''); last.current = '';
     const p = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-    if (!p.granted) { setMsg('Microphone is off. Turn it on for Hisaab in Settings.'); return; }
+    if (!p.granted) { setMsg('Microphone is off. Turn it on for Bahi Khaata in Settings.'); return; }
     active.current = true; setListening(true);
     ExpoSpeechRecognitionModule.start({ lang: 'hi-IN', interimResults: true, continuous: false });
   }

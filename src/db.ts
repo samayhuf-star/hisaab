@@ -371,7 +371,7 @@ async function tableCols(db: SQLite.SQLiteDatabase, t: string) {
 // Turns an exported file back into data. Accepts the new all-businesses file and the older single-business file.
 export function parseBackup(json: string): Backup {
   let raw: any;
-  try { raw = JSON.parse(json); } catch { throw new Error('This file is not a Hisaab backup.'); }
+  try { raw = JSON.parse(json); } catch { throw new Error('This file is not a Bahi Khaata backup.'); }
   if (raw && raw.app === 'hisaab' && Array.isArray(raw.firms)) {
     if (raw.firms.length === 0) throw new Error('This backup has no businesses.');
     return raw as Backup;
@@ -379,7 +379,7 @@ export function parseBackup(json: string): Backup {
   if (raw && typeof raw === 'object' && Array.isArray(raw.invoices) && Array.isArray(raw.parties)) {
     return { app: 'hisaab', version: 2, exportedAt: '', firms: [{ name: 'Imported business', data: raw }] };
   }
-  throw new Error('This file is not a Hisaab backup.');
+  throw new Error('This file is not a Bahi Khaata backup.');
 }
 
 // Imports as NEW businesses, so nothing existing is overwritten or lost.

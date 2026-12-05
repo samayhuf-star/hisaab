@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Hisaab",
+    "name": "Bahi Khaata",
     "slug": "hisaab",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -15,10 +15,10 @@
           "whatsapp",
           "upi"
         ],
-        "NSPhotoLibraryUsageDescription": "Hisaab accesses your photos only if you choose an image yourself, for example to read a barcode from a saved picture. It never browses your library.",
-        "NSCameraUsageDescription": "Hisaab uses the camera only to scan item barcodes.",
-        "NSMicrophoneUsageDescription": "Hisaab uses the microphone only when you tap the mic to speak a bill.",
-        "NSSpeechRecognitionUsageDescription": "Hisaab uses speech recognition only to turn your spoken bill into text.",
+        "NSPhotoLibraryUsageDescription": "Bahi Khaata accesses your photos only if you choose an image yourself, for example to read a barcode from a saved picture. It never browses your library.",
+        "NSCameraUsageDescription": "Bahi Khaata uses the camera only to scan item barcodes.",
+        "NSMicrophoneUsageDescription": "Bahi Khaata uses the microphone only when you tap the mic to speak a bill.",
+        "NSSpeechRecognitionUsageDescription": "Bahi Khaata uses speech recognition only to turn your spoken bill into text.",
         "UIBackgroundModes": [
           "remote-notification"
         ]
@@ -73,7 +73,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Hisaab uses the camera only to scan item barcodes.",
+          "cameraPermission": "Bahi Khaata uses the camera only to scan item barcodes.",
           "recordAudioAndroid": false
         }
       ],
@@ -86,13 +86,13 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Hisaab uses the microphone only when you tap the mic to speak a bill.",
-          "speechRecognitionPermission": "Hisaab uses speech recognition only to turn your spoken bill into text."
+          "microphonePermission": "Bahi Khaata uses the microphone only when you tap the mic to speak a bill.",
+          "speechRecognitionPermission": "Bahi Khaata uses speech recognition only to turn your spoken bill into text."
         }
       ]
     ],
     "scheme": "hisaab",
-    "owner": "kroszs-team",
+    "owner": "krosz",
     "extra": {
       "eas": {
         "projectId": "a899980a-8fe4-4f80-af89-2430710b2eac"
@@ -100,6 +100,6 @@
       "privacyPolicyUrl": "https://machine.esamay.live/hisaab/privacy",
       "oneSignalAppId": "76710351-f07a-47af-afee-275a0679441f"
     },
-    "description": "Hisaab is a simple GST billing and accounts app for small businesses. Make bills, track stock and see what you are owed."
+    "description": "Bahi Khaata is a simple GST billing and accounts app for small businesses. Make bills, track stock and see what you are owed."
   }
 }

@@ -137,7 +137,7 @@ export function SettingsScreen({ navigation }: any) {
   async function toggleRem() {
     if (rem === '1') { await setSetting('due_reminders', ''); }
     else if (await enableDueReminders()) { await setSetting('due_reminders', '1'); }
-    else Alert.alert('Notifications are off', 'Turn them on for Hisaab in your phone settings to get due reminders.');
+    else Alert.alert('Notifications are off', 'Turn them on for Bahi Khaata in your phone settings to get due reminders.');
     await refreshDueReminder();
   }
   async function save() {
@@ -174,7 +174,7 @@ export function SettingsScreen({ navigation }: any) {
       <Field label="Add another business" value={newFirm} onChangeText={setNewFirm} placeholder="Business name" />
       <Btn kind="ghost" label="Add business" onPress={createFirm} />
       <Card><Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted }}>All your businesses share the free 50 bills a month.</Text></Card>
-      <Btn kind="ghost" label="Hisaab Premium" onPress={openPaywall} />
+      <Btn kind="ghost" label="Bahi Khaata Premium" onPress={openPaywall} />
       <Btn kind="ghost" label="Manage subscription" onPress={openCustomerCenter} />
       <Btn kind="ghost" label="Restore purchases" onPress={async () => { const r = await restore(); Alert.alert(r ? 'Premium restored' : 'Nothing to restore'); }} />
       <Card>
