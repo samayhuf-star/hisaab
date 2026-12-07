@@ -1,8 +1,9 @@
 import React, { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View, ViewStyle, TextInputProps } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, ViewStyle, TextInputProps } from 'react-native';
 import Svg, { Path, Circle } from 'react-native-svg';
 import { useFocusEffect } from '@react-navigation/native';
 import { subscribe } from './db';
+import { INDIAN_STATES, stateLabel } from './lib/states';
 
 export const C = {
   bg: '#FFF6EE', card: '#FFFFFF', ink: '#2A1A10', muted: '#7A5C48', border: '#F2DCC9',
@@ -47,11 +48,64 @@ export function Btn({ label, onPress, kind = 'primary', disabled, style }: { lab
   );
 }
 
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export function Field({ label, ...p }: TextInputProps & { label: string }) {
   return (
     <View style={{ gap: 4 }}>
       <Text style={s.label}>{label}</Text>
-      <TextInput {...p} placeholderTextColor="#8A6B58" style={[s.input, p.style]} accessibilityLabel={label} />
+      <TextInput testID={slug(label)} {...p} placeholderTextColor="#8A6B58" style={[s.input, p.style]} accessibilityLabel={label} />
+    </View>
+  );
+}
+
+/** Dropdown of Indian states (GST state codes). Value is the 2-digit code, '' for none. */
+export function StatePicker({ label, value, onChange, hint }: { label: string; value: string; onChange: (code: string) => void; hint?: string }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const list = INDIAN_STATES.filter((x) => !q.trim() || x.name.toLowerCase().includes(q.trim().toLowerCase()) || x.code.startsWith(q.trim()));
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={s.label}>{label}</Text>
+      <Pressable testID={slug(label)} accessibilityRole="button" accessibilityLabel={label} onPress={() => { setQ(''); setOpen(true); }} style={[s.input, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+        <Text style={{ fontFamily: F.reg, fontSize: 15, color: value ? C.ink : '#8A6B58' }}>{stateLabel(value) || 'Choose state'}</Text>
+        <Text style={{ fontFamily: F.bold, color: C.muted }}>▾</Text>
+      </Pressable>
+      {!!hint && <Text style={{ fontFamily: F.reg, fontSize: 11, color: C.muted }}>{hint}</Text>}
+      <Modal visible={open} animationType="slide" transparent onRequestClose={() => setOpen(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '80%', padding: 16, gap: 10 }}>
+            <Text style={{ fontFamily: F.bold, fontSize: 16, color: C.ink }}>{label}</Text>
+            <TextInput value={q} onChangeText={setQ} placeholder="Search state" placeholderTextColor="#8A6B58" testID="search-state" accessibilityLabel="Search state" style={s.input} />
+            <ScrollView keyboardShouldPersistTaps="handled">
+              {value !== '' && (
+                <Pressable accessibilityRole="button" onPress={() => { onChange(''); setOpen(false); }} style={s.opt}><Text style={{ fontFamily: F.semi, color: C.due }}>Clear state</Text></Pressable>
+              )}
+              {list.map((x) => (
+                <Pressable key={x.code} accessibilityRole="button" accessibilityLabel={`${x.code} ${x.name}`} onPress={() => { onChange(x.code); setOpen(false); }} style={[s.opt, value === x.code && { backgroundColor: C.greenSoft }]}>
+                  <Text style={{ fontFamily: F.semi, color: C.ink }}>{x.code} - {x.name}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Btn kind="ghost" label="Close" onPress={() => setOpen(false)} />
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+/** Tap-to-fill suggestion list shown under a text field. */
+export function Suggestions<T>({ items, label, sub, onPick, title }: { items: T[]; label: (x: T) => string; sub?: (x: T) => string; onPick: (x: T) => void; title: string }) {
+  if (items.length === 0) return null;
+  return (
+    <View accessibilityLabel={title} style={{ borderWidth: 1, borderColor: C.border, borderRadius: 12, backgroundColor: C.card, overflow: 'hidden' }}>
+      <Text style={{ fontFamily: F.semi, fontSize: 11, color: C.muted, paddingHorizontal: 12, paddingTop: 8 }}>{title}</Text>
+      {items.map((x, i) => (
+        <Pressable key={i} accessibilityRole="button" accessibilityLabel={`Use ${label(x)}`} onPress={() => onPick(x)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderTopWidth: i ? 1 : 0, borderTopColor: C.border }}>
+          <Text style={{ fontFamily: F.semi, fontSize: 14, color: C.ink }}>{label(x)}</Text>
+          {!!sub && !!sub(x) && <Text style={{ fontFamily: F.reg, fontSize: 11, color: C.muted }}>{sub(x)}</Text>}
+        </Pressable>
+      ))}
     </View>
   );
 }
@@ -86,6 +140,7 @@ const s = StyleSheet.create({
   btnT: { fontFamily: F.bold, fontSize: 16 },
   label: { fontFamily: F.semi, fontSize: 12, color: C.muted },
   input: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: C.border, backgroundColor: C.card, paddingHorizontal: 12, fontFamily: F.reg, fontSize: 15, color: C.ink },
+  opt: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 10 },
   title: { fontFamily: F.bold, fontSize: 20, color: C.ink, letterSpacing: -0.2 },
   chip: { fontFamily: F.bold, fontSize: 11, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' },
 });

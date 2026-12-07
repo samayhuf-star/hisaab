@@ -1,5 +1,7 @@
 import * as SQLite from 'expo-sqlite';
-import { computeTotals, isInterState, Line } from './lib/gst';
+import { computeTotals, decideInterState, Line, TaxMode } from './lib/gst';
+import { stateCodeFromGstin } from './lib/states';
+import { buildLedger, Ledger, LedgerSource } from './lib/ledger';
 
 let dbp: Promise<SQLite.SQLiteDatabase> | null = null;
 const listeners = new Set<() => void>();
@@ -105,18 +107,26 @@ async function openFirmDb(file: string) {
   try { await db.execAsync('ALTER TABLE parties ADD COLUMN gst_percent INTEGER NOT NULL DEFAULT 18'); } catch { /* already added */ }
   // Parties saved before these columns existed: treat a saved GSTIN as "has GST".
   try { await db.execAsync("UPDATE parties SET gst_registered = 1 WHERE gstin <> '' AND gst_registered = 0"); } catch { /* ignore */ }
+  // Added with the party address, place of supply and stock-tracking fixes. Older records keep working: every new column has a safe default.
+  try { await db.execAsync("ALTER TABLE parties ADD COLUMN address TEXT NOT NULL DEFAULT ''"); } catch { /* already added */ }
+  try { await db.execAsync("ALTER TABLE invoices ADD COLUMN place_of_supply TEXT NOT NULL DEFAULT ''"); } catch { /* already added */ }
+  try { await db.execAsync("ALTER TABLE invoices ADD COLUMN tax_mode TEXT NOT NULL DEFAULT 'auto'"); } catch { /* already added */ }
+  try { await db.execAsync('ALTER TABLE items ADD COLUMN track_stock INTEGER NOT NULL DEFAULT 1'); } catch { /* already added */ }
+  // A saved GSTIN already says which state the party is in; fill the state for parties saved before the state field existed.
+  try { await db.execAsync("UPDATE parties SET state_code = substr(gstin,1,2) WHERE state_code = '' AND length(gstin) = 15 AND substr(gstin,1,2) GLOB '[0-9][0-9]'"); } catch { /* ignore */ }
   return db;
 }
 
 export type Party = {
   id: number; name: string; kind: string; gstin: string; phone: string; state_code: string;
-  email?: string; gst_registered?: number; gst_percent?: number;
+  email?: string; gst_registered?: number; gst_percent?: number; address?: string;
 };
-export type Item = { id: number; name: string; hsn: string; rate_paise: number; gst_percent: number; unit: string; stock: number; barcode?: string };
+export type Item = { id: number; name: string; hsn: string; rate_paise: number; gst_percent: number; unit: string; stock: number; barcode?: string; track_stock?: number };
 export type Invoice = {
   id: number; no: string; kind: string; party_id: number; date: string; due_date: string;
   subtotal_paise: number; cgst_paise: number; sgst_paise: number; igst_paise: number;
   round_off_paise: number; total_paise: number; paid_paise: number; party_name?: string;
+  place_of_supply?: string; tax_mode?: string;
 };
 export type InvLine = { id: number; invoice_id: number; item_id: number | null; name: string; hsn: string; qty: number; rate_paise: number; gst_percent: number };
 
@@ -135,6 +145,14 @@ export async function setSetting(key: string, value: string) {
   notify();
 }
 
+/** The business's own state: from its GSTIN (first 2 digits), else the state code saved in Settings. */
+export async function getSellerState(): Promise<string> {
+  const fromGstin = stateCodeFromGstin(await getSetting('gstin'));
+  if (fromGstin) return fromGstin;
+  const s = (await getSetting('state_code')).trim();
+  return /^\d{2}$/.test(s) ? s : '';
+}
+
 export async function listParties(kind?: string): Promise<Party[]> {
   const db = await getDb();
   return kind
@@ -144,19 +162,25 @@ export async function listParties(kind?: string): Promise<Party[]> {
 export async function saveParty(p: Omit<Party, 'id'> & { id?: number }): Promise<number> {
   const db = await getDb();
   if (p.id) {
-    await db.runAsync('UPDATE parties SET name=?, kind=?, gstin=?, phone=?, state_code=?, email=?, gst_registered=?, gst_percent=? WHERE id=?', p.name, p.kind, p.gstin, p.phone, p.state_code, p.email ?? '', p.gst_registered ?? 0, p.gst_percent ?? 18, p.id);
+    await db.runAsync('UPDATE parties SET name=?, kind=?, gstin=?, phone=?, state_code=?, email=?, gst_registered=?, gst_percent=?, address=? WHERE id=?', p.name, p.kind, p.gstin, p.phone, p.state_code, p.email ?? '', p.gst_registered ?? 0, p.gst_percent ?? 18, p.address ?? '', p.id);
     notify();
     return p.id;
   }
-  const r = await db.runAsync('INSERT INTO parties(name,kind,gstin,phone,state_code,email,gst_registered,gst_percent) VALUES(?,?,?,?,?,?,?,?)', p.name, p.kind, p.gstin, p.phone, p.state_code, p.email ?? '', p.gst_registered ?? 0, p.gst_percent ?? 18);
+  const r = await db.runAsync('INSERT INTO parties(name,kind,gstin,phone,state_code,email,gst_registered,gst_percent,address) VALUES(?,?,?,?,?,?,?,?,?)', p.name, p.kind, p.gstin, p.phone, p.state_code, p.email ?? '', p.gst_registered ?? 0, p.gst_percent ?? 18, p.address ?? '');
   notify();
   return r.lastInsertRowId;
+}
+/** Names match ignoring case and extra spaces, so "sharma  Hosiery" and "Sharma Hosiery" are one party. */
+export const normName = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+export async function getParty(id: number): Promise<Party | null> {
+  const db = await getDb();
+  return (await db.getFirstAsync<Party>('SELECT * FROM parties WHERE id = ?', id)) || null;
 }
 export async function findPartyExact(name: string): Promise<Party | null> {
   const db = await getDb();
   const all = await db.getAllAsync<Party>('SELECT * FROM parties');
-  const n = name.trim().toLowerCase();
-  return all.find((p) => p.name.trim().toLowerCase() === n) || null;
+  const n = normName(name);
+  return all.find((p) => normName(p.name) === n) || null;
 }
 export async function findPartyByName(name: string): Promise<Party | null> {
   const db = await getDb();
@@ -173,13 +197,28 @@ export async function listItems(): Promise<Item[]> {
 export async function saveItem(i: Omit<Item, 'id'> & { id?: number }): Promise<number> {
   const db = await getDb();
   if (i.id) {
-    await db.runAsync('UPDATE items SET name=?, hsn=?, rate_paise=?, gst_percent=?, unit=?, stock=?, barcode=? WHERE id=?', i.name, i.hsn, i.rate_paise, i.gst_percent, i.unit, i.stock, i.barcode || '', i.id);
+    await db.runAsync('UPDATE items SET name=?, hsn=?, rate_paise=?, gst_percent=?, unit=?, stock=?, barcode=?, track_stock=? WHERE id=?', i.name, i.hsn, i.rate_paise, i.gst_percent, i.unit, i.stock, i.barcode || '', i.track_stock ?? 1, i.id);
     notify();
     return i.id;
   }
-  const r = await db.runAsync('INSERT INTO items(name,hsn,rate_paise,gst_percent,unit,stock,barcode) VALUES(?,?,?,?,?,?,?)', i.name, i.hsn, i.rate_paise, i.gst_percent, i.unit, i.stock, i.barcode || '');
+  const r = await db.runAsync('INSERT INTO items(name,hsn,rate_paise,gst_percent,unit,stock,barcode,track_stock) VALUES(?,?,?,?,?,?,?,?)', i.name, i.hsn, i.rate_paise, i.gst_percent, i.unit, i.stock, i.barcode || '', i.track_stock ?? 1);
   notify();
   return r.lastInsertRowId;
+}
+export async function findItemExact(name: string): Promise<Item | null> {
+  const db = await getDb();
+  const all = await db.getAllAsync<Item>('SELECT * FROM items');
+  const n = normName(name);
+  return all.find((i) => normName(i.name) === n) || null;
+}
+/**
+ * Called when a bill is saved: an item typed on the bill that is not in the Items list yet is added to it
+ * (name, HSN, rate, GST %), so it is offered next time. Never makes a duplicate. Stock is not tracked for these.
+ */
+export async function ensureItem(name: string, hsn: string, ratePaise: number, gstPercent: number): Promise<number> {
+  const found = await findItemExact(name);
+  if (found) return found.id;
+  return saveItem({ name: name.trim().replace(/\s+/g, ' '), hsn: hsn.trim(), rate_paise: ratePaise, gst_percent: gstPercent, unit: 'pcs', stock: 0, track_stock: 0 });
 }
 export async function findItemByBarcode(code: string): Promise<Item | null> {
   const db = await getDb();
@@ -214,29 +253,31 @@ async function bestEffort(fn: () => Promise<unknown>) {
 
 export type NewLine = { itemId: number | null; name: string; hsn: string; qty: number; ratePaise: number; gstPercent: number };
 
-export async function createInvoice(args: { partyId: number; kind?: string; lines: NewLine[]; dueDays?: number }): Promise<number> {
+export async function createInvoice(args: { partyId: number; kind?: string; lines: NewLine[]; dueDays?: number; placeOfSupply?: string; taxMode?: TaxMode }): Promise<number> {
   const db = await getDb();
   const kind = args.kind || 'sale';
   const party = await db.getFirstAsync<Party>('SELECT * FROM parties WHERE id = ?', args.partyId);
   if (!party) throw new Error('Party not found');
   if (args.lines.length === 0) throw new Error('Add at least one item');
-  const sellerState = await getSetting('state_code');
+  const sellerState = await getSellerState();
+  const mode: TaxMode = args.taxMode || 'auto';
+  const pos = (args.placeOfSupply ?? party.state_code ?? '').trim();
   const lines: Line[] = args.lines.map((l) => ({ qty: l.qty, ratePaise: l.ratePaise, gstPercent: l.gstPercent }));
-  const t = computeTotals(lines, isInterState(sellerState, party.state_code));
+  const t = computeTotals(lines, decideInterState(sellerState, pos, mode));
   const no = await nextInvoiceNo(kind);
   const d = new Date();
   const due = isoDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + (args.dueDays ?? 15)));
   let id = 0;
   await db.withTransactionAsync(async () => {
     const r = await db.runAsync(
-      'INSERT INTO invoices(no,kind,party_id,date,subtotal_paise,cgst_paise,sgst_paise,igst_paise,round_off_paise,total_paise,due_date) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-      no, kind, args.partyId, today(), t.subtotalPaise, t.cgstPaise, t.sgstPaise, t.igstPaise, t.roundOffPaise, t.totalPaise, due,
+      'INSERT INTO invoices(no,kind,party_id,date,subtotal_paise,cgst_paise,sgst_paise,igst_paise,round_off_paise,total_paise,due_date,place_of_supply,tax_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      no, kind, args.partyId, today(), t.subtotalPaise, t.cgstPaise, t.sgstPaise, t.igstPaise, t.roundOffPaise, t.totalPaise, due, pos, mode,
     );
     id = r.lastInsertRowId;
     for (const l of args.lines) {
       await db.runAsync('INSERT INTO invoice_lines(invoice_id,item_id,name,hsn,qty,rate_paise,gst_percent) VALUES(?,?,?,?,?,?,?)', id, l.itemId, l.name, l.hsn, l.qty, l.ratePaise, l.gstPercent);
-      if (l.itemId && kind === 'sale') await db.runAsync('UPDATE items SET stock = stock - ? WHERE id = ?', l.qty, l.itemId);
-      if (l.itemId && kind === 'purchase') await db.runAsync('UPDATE items SET stock = stock + ? WHERE id = ?', l.qty, l.itemId);
+      if (l.itemId && kind === 'sale') await db.runAsync('UPDATE items SET stock = stock - ? WHERE id = ? AND track_stock = 1', l.qty, l.itemId);
+      if (l.itemId && kind === 'purchase') await db.runAsync('UPDATE items SET stock = stock + ? WHERE id = ? AND track_stock = 1', l.qty, l.itemId);
     }
   });
   // The bill is already saved. These follow-ups must never make the save look failed (a retry would duplicate it).
@@ -255,11 +296,11 @@ export async function getInvoice(id: number): Promise<{ inv: Invoice; lines: Inv
   return party ? { inv, lines, party } : null;
 }
 
-export async function recordPayment(args: { partyId: number; amountPaise: number; invoiceId?: number; direction?: 'in' | 'out' }) {
+export async function recordPayment(args: { partyId: number; amountPaise: number; invoiceId?: number; direction?: 'in' | 'out'; date?: string }) {
   if (!(args.amountPaise > 0)) throw new Error('Amount must be more than zero');
   const db = await getDb();
   await db.withTransactionAsync(async () => {
-    await db.runAsync('INSERT INTO payments(party_id,invoice_id,amount_paise,date,direction) VALUES(?,?,?,?,?)', args.partyId, args.invoiceId ?? null, args.amountPaise, today(), args.direction || 'in');
+    await db.runAsync('INSERT INTO payments(party_id,invoice_id,amount_paise,date,direction) VALUES(?,?,?,?,?)', args.partyId, args.invoiceId ?? null, args.amountPaise, args.date || today(), args.direction || 'in');
     // allocate to oldest open invoices of that party (or the named invoice first)
     let left = args.amountPaise;
     const kind = (args.direction || 'in') === 'in' ? 'sale' : 'purchase';
@@ -277,6 +318,25 @@ export async function recordPayment(args: { partyId: number; amountPaise: number
   });
   await bestEffort(() => takeSnapshot(`Payment ${(args.direction || 'in') === 'in' ? 'received' : 'made'}`));
   notify();
+}
+
+export async function getLedgerSource(partyId: number): Promise<LedgerSource> {
+  const db = await getDb();
+  const invoices = await db.getAllAsync<LedgerSource['invoices'][number]>(
+    'SELECT id, no, kind, date, total_paise FROM invoices WHERE party_id = ?', partyId);
+  const payments = await db.getAllAsync<LedgerSource['payments'][number]>(
+    'SELECT id, invoice_id, amount_paise, date, direction FROM payments WHERE party_id = ?', partyId);
+  return { invoices, payments };
+}
+export async function getLedger(partyId: number, from?: string, to?: string): Promise<Ledger> {
+  return buildLedger(await getLedgerSource(partyId), from, to);
+}
+/** Every party with its all-time balance (positive: owes you, negative: you owe them). */
+export async function listPartyBalances(): Promise<{ party: Party; balancePaise: number }[]> {
+  const parties = await listParties();
+  const out: { party: Party; balancePaise: number }[] = [];
+  for (const party of parties) out.push({ party, balancePaise: (await getLedger(party.id)).closingPaise });
+  return out;
 }
 
 export type PartyDue = { party: Party; duePaise: number; oldestDueDate: string };

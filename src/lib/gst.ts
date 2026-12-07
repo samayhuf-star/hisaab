@@ -16,6 +16,7 @@ export function computeTotals(lines: Line[], interState: boolean): Totals {
   let cgst = 0;
   let sgst = 0;
   let igst = 0;
+  let intraTax = 0;
   for (const l of lines) {
     if (!(l.qty > 0) || l.ratePaise < 0 || l.gstPercent < 0) {
       throw new Error('Invalid line: quantity must be positive, rate and GST non-negative');
@@ -26,10 +27,13 @@ export function computeTotals(lines: Line[], interState: boolean): Totals {
     if (interState) {
       igst += tax;
     } else {
-      const half = Math.floor(tax / 2);
-      cgst += half;
-      sgst += tax - half;
+      intraTax += tax;
     }
+  }
+  // Split the whole bill's tax once, so CGST and SGST never differ by more than 1 paise.
+  if (!interState) {
+    cgst = Math.floor(intraTax / 2);
+    sgst = intraTax - cgst;
   }
   const exact = subtotal + cgst + sgst + igst;
   const rounded = Math.round(exact / 100) * 100;
@@ -44,7 +48,20 @@ export function computeTotals(lines: Line[], interState: boolean): Totals {
 }
 
 export function isInterState(sellerStateCode: string, buyerStateCode: string): boolean {
-  return sellerStateCode.trim() !== '' && buyerStateCode.trim() !== '' && sellerStateCode !== buyerStateCode;
+  return sellerStateCode.trim() !== '' && buyerStateCode.trim() !== '' && sellerStateCode.trim() !== buyerStateCode.trim();
+}
+
+export type TaxMode = 'auto' | 'igst' | 'cgst_sgst';
+
+/**
+ * Decides IGST (true) or CGST+SGST (false) for one bill.
+ * auto: IGST when the business state and the place of supply are both known and differ; otherwise CGST+SGST.
+ * igst / cgst_sgst: the user's manual override.
+ */
+export function decideInterState(sellerStateCode: string, placeOfSupplyCode: string, mode: TaxMode = 'auto'): boolean {
+  if (mode === 'igst') return true;
+  if (mode === 'cgst_sgst') return false;
+  return isInterState(sellerStateCode, placeOfSupplyCode);
 }
 
 // GSTIN: 2 digit state, 10 char PAN, 1 entity digit, Z, 1 checksum char.

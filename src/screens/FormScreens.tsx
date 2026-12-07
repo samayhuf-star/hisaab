@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
-import { C, F, Btn, Field, Card, useLive } from '../ui';
-import { listParties, recordPayment, saveItem, saveParty, getSetting, setSetting, renameFirm, listFirms, activeFirm, addFirm, switchFirm } from '../db';
+import { C, F, Btn, Field, Card, StatePicker, useLive } from '../ui';
+import { findPartyExact, getParty, listParties, recordPayment, saveItem, saveParty, getSetting, setSetting, renameFirm, listFirms, today, activeFirm, addFirm, switchFirm } from '../db';
 import { enableDueReminders, refreshDueReminder } from '../lib/reminders';
 import { isValidGstin } from '../lib/gst';
+import { isIsoDate } from '../lib/ledger';
+import { stateCodeFromGstin, stateLabel } from '../lib/states';
 import { openCustomerCenter, openPaywall, restore } from '../premium';
 import { PRIVACY_URL, TERMS_URL } from '../lib/legal';
 import { subscriptionDisclosure } from '../lib/plans';
@@ -17,22 +19,46 @@ const Wrap = ({ children }: { children: React.ReactNode }) => (
 
 export function AddPartyScreen({ navigation, route }: any) {
   const pre = route?.params?.prefill || {};
+  const editId: number | undefined = route?.params?.partyId;
   const [name, setName] = useState<string>(pre.name || ''); const [phone, setPhone] = useState<string>(pre.phone || '');
   const [email, setEmail] = useState<string>(pre.email || ''); const [gstin, setGstin] = useState<string>(pre.gstin || '');
+  const [address, setAddress] = useState<string>(pre.address || '');
+  const [stateCode, setStateCode] = useState<string>(pre.state_code || '');
   const [hasGst, setHasGst] = useState<boolean | null>(pre.gstRegistered ?? null);
   const [pct, setPct] = useState<string>(String(pre.gstPercent ?? 18));
   const [kind, setKind] = useState<'customer' | 'supplier'>(pre.kind || 'customer');
+  React.useEffect(() => {
+    if (!editId) return;
+    getParty(editId).then((p) => {
+      if (!p) return;
+      setName(p.name); setPhone(p.phone); setEmail(p.email || ''); setGstin(p.gstin); setAddress(p.address || '');
+      setStateCode(p.state_code || stateCodeFromGstin(p.gstin)); setHasGst(!!p.gst_registered); setPct(String(p.gst_percent ?? 18));
+      setKind(p.kind === 'supplier' ? 'supplier' : 'customer');
+    });
+  }, [editId]);
+  // A valid GSTIN already tells the state: fill the dropdown from it.
+  const onGstin = (v: string) => {
+    const g = v.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 15);
+    setGstin(g);
+    const st = g.length >= 2 ? stateCodeFromGstin(g) : '';
+    if (st) setStateCode(st);
+  };
   const chip = (on: boolean) => ({ minHeight: 44, paddingHorizontal: 16, alignItems: 'center' as const, justifyContent: 'center' as const, borderRadius: 12, backgroundColor: on ? C.greenSoft : C.card, borderWidth: 1, borderColor: on ? C.green : C.border });
   async function save() {
     if (!name.trim()) return Alert.alert('Name needed');
     if (hasGst === null) return Alert.alert('GST?', 'Tell us whether this party has GST: tap Yes or No.');
     const g = gstin.trim().toUpperCase();
-    if (hasGst && g && !isValidGstin(g)) return Alert.alert('Check GSTIN', 'This GSTIN does not look valid. Fix it or leave it empty.');
+    if (hasGst && g && !isValidGstin(g)) return Alert.alert('Check GSTIN', 'This GSTIN does not look valid (15 characters, for example 09AAGPK4470N1Z8). Fix it or leave it empty.');
+    const ph = phone.replace(/[\s-]/g, '');
+    if (ph && !/^\+?\d{8,15}$/.test(ph)) return Alert.alert('Check phone', 'Enter the phone number with digits only.');
     const e = email.trim();
     if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return Alert.alert('Check email', 'This email does not look right.');
+    const dup = await findPartyExact(name);
+    if (dup && dup.id !== editId) return Alert.alert('Already saved', `"${dup.name}" is already in your parties.`);
     const rate = Math.max(0, Math.min(40, parseFloat(pct) || 0));
+    const st = hasGst && g ? g.slice(0, 2) : stateCode; // the GSTIN decides the state when there is one
     await saveParty({
-      name: name.trim(), kind, phone: phone.trim(), email: e, gstin: hasGst ? g : '', state_code: hasGst && g ? g.slice(0, 2) : '',
+      id: editId, name: name.trim().replace(/\s+/g, ' '), kind, phone: ph, email: e, gstin: hasGst ? g : '', state_code: st, address: address.trim(),
       gst_registered: hasGst ? 1 : 0, gst_percent: hasGst ? rate : 0,
     });
     navigation.goBack();
@@ -49,6 +75,8 @@ export function AddPartyScreen({ navigation, route }: any) {
       <Field label="Name" value={name} onChangeText={setName} />
       <Field label="Mobile number (WhatsApp)" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
       <Field label="Email (to send bills)" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
+      <Field label="Address" value={address} onChangeText={setAddress} multiline placeholder="Shop / building, street, city, PIN" style={{ minHeight: 76, paddingTop: 10, textAlignVertical: 'top' }} />
+      <StatePicker label="State" value={stateCode} onChange={setStateCode} hint="Decides IGST (other state) or CGST + SGST (your state) on bills." />
       <Text style={{ fontFamily: F.semi, color: C.ink, marginTop: 4 }}>Does this party have GST?</Text>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Pressable accessibilityRole="button" onPress={() => setHasGst(true)} style={[chip(hasGst === true), { flex: 1 }]}><Text style={{ fontFamily: F.semi, color: hasGst === true ? C.green : C.ink }}>Yes, has GST</Text></Pressable>
@@ -56,7 +84,10 @@ export function AddPartyScreen({ navigation, route }: any) {
       </View>
       {hasGst === true && (
         <>
-          <Field label="GSTIN" value={gstin} onChangeText={setGstin} autoCapitalize="characters" />
+          <Field label="Party GSTIN (optional)" value={gstin} onChangeText={onGstin} autoCapitalize="characters" placeholder="e.g. 09AAGPK4470N1Z8" />
+          {gstin.length === 15 && (
+            <Text style={{ fontFamily: F.semi, fontSize: 12, color: isValidGstin(gstin) ? C.green : C.due }}>{isValidGstin(gstin) ? `GSTIN looks valid · ${stateLabel(stateCodeFromGstin(gstin))}` : 'GSTIN format is not valid'}</Text>
+          )}
           <Text style={{ fontFamily: F.semi, color: C.ink }}>GST rate on bills</Text>
           <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
             {['5', '12', '18', '28'].map((r) => (
@@ -67,7 +98,7 @@ export function AddPartyScreen({ navigation, route }: any) {
         </>
       )}
       {hasGst === false && <Text style={{ fontFamily: F.reg, color: C.muted }}>Bills for this party will be a Bill of supply with no GST.</Text>}
-      <Btn label="Save party" onPress={save} />
+      <Btn label={editId ? 'Save changes' : 'Save party'} onPress={save} />
     </Wrap>
   );
 }
@@ -95,25 +126,34 @@ export function AddItemScreen({ navigation }: any) {
 }
 
 export function PaymentScreen({ navigation, route }: any) {
-  const direction: 'in' | 'out' = route.params?.direction || 'in';
+  const presetParty: number | undefined = route.params?.partyId;
+  const [direction, setDirection] = useState<'in' | 'out'>(route.params?.direction || 'in');
   const parties = useLive(() => listParties(direction === 'in' ? 'customer' : 'supplier'), [] as Awaited<ReturnType<typeof listParties>>);
-  const [pid, setPid] = useState<number | null>(null); const [amt, setAmt] = useState('');
+  const [pid, setPid] = useState<number | null>(presetParty ?? null); const [amt, setAmt] = useState('');
+  const [date, setDate] = useState(today());
+  const [locked, setLocked] = useState<string>('');
+  React.useEffect(() => {
+    if (!presetParty) return;
+    getParty(presetParty).then((p) => { if (p) { setLocked(p.name); setDirection(p.kind === 'supplier' ? 'out' : 'in'); } });
+  }, [presetParty]);
   async function save() {
     const p = Math.round((parseFloat(amt) || 0) * 100);
     if (!pid || p <= 0) return Alert.alert('Pick a party and enter an amount');
-    await recordPayment({ partyId: pid, amountPaise: p, direction });
+    if (!isIsoDate(date)) return Alert.alert('Check date', 'Write the date as YYYY-MM-DD, for example 2026-12-07.');
+    await recordPayment({ partyId: pid, amountPaise: p, direction, date });
     navigation.goBack();
   }
   return (
     <Wrap>
-      <Text style={{ fontFamily: F.semi, color: C.ink }}>{direction === 'in' ? 'Payment received from' : 'Payment made to'}</Text>
-      {parties.length === 0 && <Text style={{ fontFamily: F.reg, color: C.muted }}>No parties yet. Add one first.</Text>}
-      {parties.map((p) => (
+      <Text style={{ fontFamily: F.semi, color: C.ink }}>{direction === 'in' ? 'Payment received from' : 'Payment made to'}{locked ? `: ${locked}` : ''}</Text>
+      {!locked && parties.length === 0 && <Text style={{ fontFamily: F.reg, color: C.muted }}>No parties yet. Add one first.</Text>}
+      {!locked && parties.map((p) => (
         <Pressable key={p.id} accessibilityRole="button" onPress={() => setPid(p.id)} style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 12, backgroundColor: pid === p.id ? C.greenSoft : C.card, borderWidth: 1, borderColor: pid === p.id ? C.green : C.border }}>
           <Text style={{ fontFamily: F.semi, color: C.ink }}>{p.name}</Text>
         </Pressable>
       ))}
       <Field label="Amount (₹)" value={amt} onChangeText={setAmt} keyboardType="decimal-pad" />
+      <Field label="Date (YYYY-MM-DD)" value={date} onChangeText={setDate} autoCapitalize="none" />
       <Btn label="Save payment" onPress={save} />
     </Wrap>
   );
@@ -151,8 +191,8 @@ export function SettingsScreen({ navigation }: any) {
   return (
     <Wrap>
       <Field label="Business name" value={v.business_name || ''} onChangeText={set('business_name')} />
-      <Field label="Your GSTIN (optional)" value={v.gstin || ''} onChangeText={set('gstin')} autoCapitalize="characters" />
-      <Field label="State code (2 digits, e.g. 09 for UP)" value={v.state_code || ''} onChangeText={set('state_code')} keyboardType="number-pad" />
+      <Field label="Your GSTIN (optional)" value={v.gstin || ''} onChangeText={(t) => setV((x) => ({ ...x, gstin: t.toUpperCase(), state_code: stateCodeFromGstin(t) || x.state_code || '' }))} autoCapitalize="characters" />
+      <StatePicker label="Your state" value={stateCodeFromGstin(v.gstin) || v.state_code || ''} onChange={set('state_code')} hint="Taken from your GSTIN when you enter one. Other-state buyers get IGST, same-state buyers get CGST + SGST." />
       <Field label="UPI ID (for payment QR)" value={v.upi_id || ''} onChangeText={set('upi_id')} autoCapitalize="none" />
       <Field label="Business phone" value={v.phone || ''} onChangeText={set('phone')} keyboardType="phone-pad" />
       <Btn label="Save" onPress={save} />

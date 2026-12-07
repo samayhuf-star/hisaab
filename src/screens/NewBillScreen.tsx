@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, F, Btn, Card, Field } from '../ui';
-import { billsThisMonth, createInvoice, findItemByBarcode, findItemByName, findPartyByName, findPartyExact, getSetting, saveParty, NewLine, Party } from '../db';
+import { C, F, Btn, Card, Field, StatePicker, Suggestions, useLive } from '../ui';
+import { billsThisMonth, createInvoice, ensureItem, findItemByBarcode, findItemByName, findPartyByName, findPartyExact, getSellerState, listItems, listParties, normName, saveParty, NewLine, Party, Item } from '../db';
 import { parseHinglishBill } from '../lib/hinglish';
-import { computeTotals, isInterState } from '../lib/gst';
+import { computeTotals, decideInterState, isValidGstin, TaxMode } from '../lib/gst';
+import { stateCodeFromGstin, stateLabel } from '../lib/states';
 import { formatRupees } from '../lib/format';
 import { ensureCanBill } from '../premium';
 import { onScan } from '../lib/scan';
@@ -28,12 +29,22 @@ export default function NewBillScreen({ navigation, route }: any) {
   const [newPhone, setNewPhone] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newState, setNewState] = useState('');
+  const [newGstin, setNewGstin] = useState('');
+  const [newAddress, setNewAddress] = useState('');
+  const [posOverride, setPosOverride] = useState<string | null>(null);
+  const [taxMode, setTaxMode] = useState<TaxMode>('auto');
+  const [partyFocus, setPartyFocus] = useState(false);
+  const [itemFocus, setItemFocus] = useState<number | null>(null);
+  const allParties = useLive(() => listParties('customer'), [] as Party[]);
+  const allItems = useLive(listItems, [] as Item[]);
+  const hideSoon = (fn: () => void) => setTimeout(fn, 250);
   const autoRan = React.useRef(false);
   React.useEffect(() => {
     const t = route?.params?.text;
     if (t && !autoRan.current) { autoRan.current = true; setText(t); understand(t); }
   }, []);
   // GST rate that applies to every line without its own rate: from the saved party, or from the choice made for a new party.
+  const noGstParty = party ? !party.gst_registered : newHasGst === false;
   const partyPct = party ? (party.gst_registered ? (party.gst_percent ?? 18) : 0) : newHasGst === false ? 0 : newHasGst === true ? (parseFloat(newPct) || 0) : 18;
   const effGst = (r: Row) => (r.gst.trim() === '' ? partyPct : parseFloat(r.gst) || 0);
 
@@ -88,27 +99,65 @@ export default function NewBillScreen({ navigation, route }: any) {
   // Editing the name means it may no longer be the customer "Understand" picked, so drop that selection.
   function onPartyNameChange(v: string) {
     setPartyName(v);
-    if (party && v.trim().toLowerCase() !== party.name.trim().toLowerCase()) setParty(null);
+    setPartyFocus(true);
+    if (party && normName(v) !== normName(party.name)) setParty(null);
+    // typing the full name of a saved party selects it, so its details and GST are used (no duplicate party)
+    const exact = allParties.find((p) => normName(p.name) === normName(v));
+    if (exact) setParty(exact);
+    setPosOverride(null);
   }
+  function pickParty(p: Party) {
+    setParty(p); setPartyName(p.name); setPartyFocus(false); setPosOverride(null); setNote(`Using saved party ${p.name}.`);
+  }
+  const partyMatches = partyFocus && !(party && normName(party.name) === normName(partyName))
+    ? allParties.filter((p) => !partyName.trim() || normName(p.name).includes(normName(partyName))).slice(0, 6) : [];
   const upd = (i: number, k: keyof Row, v: string) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  function onItemName(i: number, v: string) {
+    setItemFocus(i);
+    setRows((r) => r.map((x, j) => {
+      if (j !== i) return x;
+      const exact = allItems.find((it) => normName(it.name) === normName(v));
+      // typing a saved item's full name links it and fills what is still empty
+      if (exact) return { ...x, name: v, itemId: exact.id, hsn: x.hsn || exact.hsn, rate: x.rate || String(exact.rate_paise / 100), gst: x.gst || (noGstParty ? '' : String(exact.gst_percent)) };
+      return { ...x, name: v, itemId: null };
+    }));
+  }
+  function pickItem(i: number, it: Item) {
+    setRows((r) => r.map((x, j) => (j === i ? { ...x, itemId: it.id, name: it.name, hsn: it.hsn, rate: String(it.rate_paise / 100), gst: noGstParty ? '' : String(it.gst_percent) } : x)));
+    setItemFocus(null);
+  }
+  const itemMatches = (i: number) => {
+    if (itemFocus !== i) return [] as Item[];
+    const q = normName(rows[i].name);
+    if (rows[i].itemId && allItems.find((it) => it.id === rows[i].itemId && normName(it.name) === q)) return [] as Item[];
+    return allItems.filter((it) => !q || normName(it.name).includes(q)).slice(0, 6);
+  };
   const lines = rows.map((r) => ({ qty: parseFloat(r.qty) || 0, ratePaise: Math.round((parseFloat(r.rate) || 0) * 100), gstPercent: effGst(r) }));
   const valid = lines.filter((l) => l.qty > 0);
   const [sellerState, setSellerState] = useState('');
-  React.useEffect(() => { getSetting('state_code').then((s) => { setSellerState(s); setNewState((cur) => cur || s); }); }, []);
+  React.useEffect(() => { getSellerState().then((s) => { setSellerState(s); setNewState((cur) => cur || s); }); }, []);
   // A new party starts with the seller's own state (same-state sale). Change it below for an out-of-state buyer.
   const buyerState = party ? party.state_code || '' : newState.trim();
-  const totals = computeTotals(valid, isInterState(sellerState, buyerState));
+  // Place of supply: the buyer's state unless changed here. IGST when it differs from the business state.
+  const pos = posOverride ?? buyerState;
+  const autoInter = decideInterState(sellerState, pos, 'auto');
+  const interState = decideInterState(sellerState, pos, taxMode);
+  const totals = computeTotals(valid, interState);
 
   async function save() {
     if (!partyName.trim()) { Alert.alert('Party needed', 'Enter who the bill is for.'); return; }
     if (!party && !(await findPartyExact(partyName)) && newHasGst === null) { Alert.alert('GST?', 'Tap Yes or No: does this party have GST?'); return; }
-    if (!party && !(await findPartyExact(partyName)) && sellerState && !/^\d{2}$/.test(newState.trim())) { Alert.alert('State needed', 'Enter the buyer\'s 2-digit state code so GST is split correctly (CGST+SGST or IGST).'); return; }
+    const isNewParty = !party && !(await findPartyExact(partyName));
+    const gNew = newGstin.trim().toUpperCase();
+    if (isNewParty && gNew && !isValidGstin(gNew)) { Alert.alert('Check GSTIN', 'This GSTIN does not look valid. Fix it or leave it empty.'); return; }
+    const stateForNew = (gNew && stateCodeFromGstin(gNew)) || newState.trim();
+    if (isNewParty && sellerState && taxMode === 'auto' && !/^\d{2}$/.test(stateForNew)) { Alert.alert('State needed', 'Choose the buyer\'s state so GST is split correctly (CGST + SGST or IGST). You can also pick IGST or CGST + SGST yourself.'); return; }
     const full: NewLine[] = [];
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i]; const l = lines[i];
       if (!r.name.trim() && !r.rate) continue;
       if (!(l.qty > 0) || !(l.ratePaise > 0)) { Alert.alert('Check item', `Enter quantity and rate for "${r.name || 'item ' + (i + 1)}".`); return; }
-      full.push({ itemId: r.itemId, name: r.name.trim() || 'Item', hsn: r.hsn, qty: l.qty, ratePaise: l.ratePaise, gstPercent: l.gstPercent });
+      full.push({ itemId: r.itemId, name: r.name.trim() || 'Item', hsn: r.hsn.trim(), qty: l.qty, ratePaise: l.ratePaise, gstPercent: l.gstPercent });
     }
     if (full.length === 0) { Alert.alert('Add an item', 'A bill needs at least one item.'); return; }
     setBusy(true);
@@ -116,8 +165,17 @@ export default function NewBillScreen({ navigation, route }: any) {
       if (!(await ensureCanBill(await billsThisMonth()))) { setBusy(false); return; }
       let pid = party && party.name.trim().toLowerCase() === partyName.trim().toLowerCase() ? party.id : undefined;
       if (!pid) pid = (await findPartyExact(partyName))?.id;
-      if (!pid) pid = await saveParty({ name: partyName.trim(), kind: 'customer', gstin: '', phone: newPhone.trim(), email: newEmail.trim(), state_code: newState.trim(), gst_registered: newHasGst ? 1 : 0, gst_percent: newHasGst ? parseFloat(newPct) || 0 : 0 });
-      const id = await createInvoice({ partyId: pid, lines: full });
+      if (!pid) pid = await saveParty({ name: partyName.trim().replace(/\s+/g, ' '), kind: 'customer', gstin: newHasGst ? gNew : '', phone: newPhone.trim(), email: newEmail.trim(), address: newAddress.trim(), state_code: stateForNew, gst_registered: newHasGst ? 1 : 0, gst_percent: newHasGst ? parseFloat(newPct) || 0 : 0 });
+      // An older saved party with no state gets the place of supply chosen here, so next time it is automatic.
+      if (party && !party.state_code && pos && pid === party.id) await saveParty({ ...party, state_code: pos });
+      // Items typed on the bill are added to the Items list (no duplicates) so they are suggested next time.
+      for (const f of full) {
+        if (f.itemId || !f.name || f.name === 'Item' || f.name === 'Goods / services') continue;
+        const row = rows.find((r) => r.name.trim() === f.name);
+        const g = row && row.gst.trim() !== '' ? parseFloat(row.gst) || 0 : partyPct > 0 ? partyPct : 18;
+        f.itemId = await ensureItem(f.name, f.hsn, f.ratePaise, g);
+      }
+      const id = await createInvoice({ partyId: pid, lines: full, placeOfSupply: pos || stateForNew, taxMode });
       navigation.replace('Share', { id });
     } catch (e: any) {
       Alert.alert('Could not save', String(e?.message || e));
@@ -137,11 +195,13 @@ export default function NewBillScreen({ navigation, route }: any) {
           <Btn label="Understand" onPress={() => understand()} disabled={!text.trim()} style={{ minHeight: 44 }} />
         </Card>
         {!!note && <Text style={{ fontFamily: F.semi, fontSize: 12, color: C.green }}>{note}</Text>}
-        <Field label="Party" value={partyName} onChangeText={onPartyNameChange} placeholder="Customer name" />
+        <Field label="Party" value={partyName} onChangeText={onPartyNameChange} onFocus={() => setPartyFocus(true)} onBlur={() => hideSoon(() => setPartyFocus(false))} placeholder="Type or pick a saved party" />
+        <Suggestions title="Saved parties" items={partyMatches} label={(p) => p.name} sub={(p) => [p.phone, stateLabel(p.state_code) || '', p.address || ''].filter(Boolean).join(' · ')} onPick={pickParty} />
         {party ? (
           <Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted }}>
             {partyPct === 0 ? 'No GST party: Bill of supply, no tax' : `${party.gstin ? `GSTIN ${party.gstin} · ` : ''}GST ${partyPct}%`}{party.phone ? ` · ${party.phone}` : ''}{party.email ? ` · ${party.email}` : ''}
-            {!party.state_code && sellerState ? '\nState not saved for this party: taxed as same-state (CGST+SGST). Add the state in Parties if they are out of state.' : ''}
+            {party.address ? `\n${party.address}` : ''}
+            {!party.state_code && sellerState ? '\nState not saved for this party. Pick the place of supply below; it will be saved for next time.' : ''}
           </Text>
         ) : partyName.trim() ? (
           <Card style={{ gap: 8 }}>
@@ -162,14 +222,39 @@ export default function NewBillScreen({ navigation, route }: any) {
                 ))}
               </View>
             )}
-            <Field label="Buyer state code (2 digits, e.g. 09 UP, 27 MH). Different from yours means IGST" value={newState} onChangeText={(v) => { setNewState(v.replace(/[^0-9]/g, '').slice(0, 2)); }} keyboardType="number-pad" />
             <Field label="Mobile (WhatsApp)" value={newPhone} onChangeText={setNewPhone} keyboardType="phone-pad" />
+            <Field label="Address" value={newAddress} onChangeText={setNewAddress} multiline placeholder="Shop / building, street, city, PIN" style={{ minHeight: 64, paddingTop: 10, textAlignVertical: 'top' }} />
+            <StatePicker label="State" value={newState} onChange={(c) => { setNewState(c); setPosOverride(null); }} hint="A different state from yours means IGST." />
+            {newHasGst === true && <Field label="Party GSTIN (optional)" value={newGstin} onChangeText={(v) => { const g = v.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 15); setNewGstin(g); const st = stateCodeFromGstin(g); if (st) { setNewState(st); setPosOverride(null); } }} autoCapitalize="characters" placeholder="e.g. 09AAGPK4470N1Z8" />}
+            {newHasGst === true && newGstin.length === 15 && <Text style={{ fontFamily: F.semi, fontSize: 12, color: isValidGstin(newGstin) ? C.green : C.due }}>{isValidGstin(newGstin) ? 'GSTIN looks valid' : 'GSTIN format is not valid'}</Text>}
             <Field label="Email (to send bills)" value={newEmail} onChangeText={setNewEmail} keyboardType="email-address" autoCapitalize="none" />
           </Card>
         ) : null}
+        {!!partyName.trim() && (
+          <Card style={{ gap: 8 }}>
+            <Text style={{ fontFamily: F.semi, color: C.ink }}>Place of supply and tax</Text>
+            <StatePicker label="Place of supply (state)" value={pos} onChange={(c) => setPosOverride(c)} />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {([['auto', 'Auto'], ['igst', 'IGST'], ['cgst_sgst', 'CGST + SGST']] as const).map(([k, lbl]) => (
+                <Pressable key={k} accessibilityRole="button" accessibilityLabel={`Tax ${lbl}`} onPress={() => setTaxMode(k)} style={{ flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: taxMode === k ? C.greenSoft : C.card, borderWidth: 1, borderColor: taxMode === k ? C.green : C.border }}>
+                  <Text style={{ fontFamily: F.semi, fontSize: 13, color: taxMode === k ? C.green : C.ink }}>{lbl}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted }}>
+              {taxMode === 'auto'
+                ? !sellerState ? 'Your state is not set (add your GSTIN or state in Settings), so Auto uses CGST + SGST. Pick IGST here if this is an out-of-state sale.'
+                  : !pos ? 'No place of supply chosen yet: Auto uses CGST + SGST.'
+                  : autoInter ? `Auto: ${stateLabel(sellerState)} to ${stateLabel(pos)} is out of state, so IGST at the full rate.` : `Auto: ${stateLabel(pos)} is your own state, so CGST + SGST at half each.`
+                : taxMode === 'igst' ? 'You chose IGST at the full rate for this bill.' : 'You chose CGST + SGST at half each for this bill.'}
+            </Text>
+          </Card>
+        )}
         {rows.map((r, i) => (
           <Card key={i} style={{ gap: 8 }}>
-            <Field label={`Item ${i + 1}`} value={r.name} onChangeText={(v) => upd(i, 'name', v)} placeholder="Item name" />
+            <Field label={`Item ${i + 1}`} value={r.name} onChangeText={(v) => onItemName(i, v)} onFocus={() => setItemFocus(i)} onBlur={() => hideSoon(() => setItemFocus((c) => (c === i ? null : c)))} placeholder="Type or pick a saved item" />
+            <Suggestions title="Saved items" items={itemMatches(i)} label={(it) => it.name} sub={(it) => `${formatRupees(it.rate_paise)} · GST ${it.gst_percent}%${it.hsn ? ` · HSN ${it.hsn}` : ''}`} onPick={(it) => pickItem(i, it)} />
+            <Field label="HSN / SAC (optional)" value={r.hsn} onChangeText={(v) => upd(i, 'hsn', v.replace(/[^0-9]/g, '').slice(0, 8))} keyboardType="number-pad" />
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <View style={{ flex: 1 }}><Field label="Qty" value={r.qty} onChangeText={(v) => upd(i, 'qty', v)} keyboardType="decimal-pad" /></View>
               <View style={{ flex: 1.4 }}><Field label="Rate (₹)" value={r.rate} onChangeText={(v) => upd(i, 'rate', v)} keyboardType="decimal-pad" /></View>
