@@ -1,0 +1,114 @@
+name: Hisaab simulator proof (free macOS runner)
+
+# Free GitHub macOS runner. NO EAS cloud build. Simulator proof only: no signing, no TestFlight, no App Store.
+# The repo is public, so logs and artifacts are public too: the flows use dummy business, party and GSTIN data only.
+# Runs on pushes to ci/hisaab-sim-* branches (the branch carries the code under test plus this workflow).
+
+on:
+  push:
+    branches: ['ci/hisaab-sim-**']
+  workflow_dispatch:
+
+concurrency:
+  group: hisaab-sim
+  cancel-in-progress: false
+
+jobs:
+  sim:
+    runs-on: macos-26
+    timeout-minutes: 150
+    env:
+      APP_BUNDLE: com.samay.hisaab
+      EXPO_NO_TELEMETRY: "1"
+      CI: "1"
+      OUT: ${{ github.workspace }}/sim-proof
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode (Expo SDK 58 needs 26.4+)
+        run: |
+          for v in 26.6 26.5 26.4.1 26.4; do
+            if [ -d "/Applications/Xcode_$v.app" ]; then sudo xcode-select -s "/Applications/Xcode_$v.app"; break; fi
+          done
+          xcodebuild -version
+          xcrun simctl list devices available | grep -E "iPhone" | head -n 40 || true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install JS dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck and unit tests
+        run: |
+          npx tsc --noEmit
+          npx jest 2>&1 | tail -n 15
+      - name: Load production env from eas.json
+        run: |
+          node -e '
+            const e = (require("./eas.json").build || {}).production || {};
+            for (const [k, v] of Object.entries(e.env || {})) if (v !== "") console.log(`${k}=${v}`);
+          ' >> "$GITHUB_ENV"
+      - name: Show version
+        run: grep -n '"version"\|bundleIdentifier' app.json
+      - name: Expo prebuild (iOS)
+        run: npx expo prebuild --platform ios --clean --no-install
+      - name: Pod install
+        run: cd ios && pod install --repo-update
+      - name: Workspace and scheme
+        run: |
+          WS=$(ls -d ios/*.xcworkspace | head -1); NAME=$(basename "$WS" .xcworkspace)
+          echo "WORKSPACE=$WS" >> "$GITHUB_ENV"; echo "SCHEME=$NAME" >> "$GITHUB_ENV"
+      - name: Build simulator app
+        run: |
+          set -o pipefail
+          mkdir -p "$OUT"; LOGS="$RUNNER_TEMP/logs"; mkdir -p "$LOGS"
+          xcodebuild build -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-sim" \
+            CODE_SIGNING_ALLOWED=NO > "$LOGS/xcodebuild-sim.log" 2>&1 || { grep -E "error:" "$LOGS/xcodebuild-sim.log" | sort -u | head -n 40; exit 1; }
+          tail -n 5 "$LOGS/xcodebuild-sim.log"
+          APP=$(find "$RUNNER_TEMP/dd-sim/Build/Products" -maxdepth 3 -path '*iphonesimulator/*.app' ! -name '*Tests*' | head -1)
+          echo "APP=$APP" >> "$GITHUB_ENV"; echo "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist" | tee "$OUT/sim-version.txt"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" | tee -a "$OUT/sim-version.txt"
+      - name: Pick simulators (small and large)
+        run: |
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import json, subprocess, sys
+          d = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))["devices"]
+          devs = []
+          for rt, v in d.items():
+              if "iOS" not in rt: continue
+              ver = tuple(int(x) for x in rt.split("iOS-")[-1].split("-") if x.isdigit())
+              for x in v:
+                  if x["name"].startswith("iPhone"): devs.append((ver, x["name"], x["udid"]))
+          def pick(names):
+              for n in names:
+                  c = sorted([x for x in devs if x[1] == n], reverse=True)
+                  if c: return c[0]
+              return None
+          small = pick(["iPhone SE (3rd generation)", "iPhone 13 mini", "iPhone 16e", "iPhone 17e"])
+          large = pick(["iPhone 16 Pro Max", "iPhone 17 Pro Max", "iPhone 15 Pro Max", "iPhone 16 Plus"])
+          if not small or not large:
+              sys.stderr.write("no suitable simulators: %s\n" % sorted({x[1] for x in devs})); sys.exit(1)
+          sys.stderr.write("small=%s large=%s\n" % (small[1], large[1]))
+          print("SMALL_UDID=%s\nLARGE_UDID=%s\nSMALL_NAME=%s\nLARGE_NAME=%s" % (small[2], large[2], small[1].replace(" ", "_"), large[1].replace(" ", "_")))
+          PY
+      - name: Install Maestro
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Simulator flows
+        run: |
+          set -o pipefail
+          echo "BUNDLE_ID=$APP_BUNDLE" >> "$GITHUB_ENV"; export BUNDLE_ID="$APP_BUNDLE"
+          echo "small: $SMALL_NAME  large: $LARGE_NAME" | tee "$OUT/devices.txt"
+          bash qa/sim/flow.sh
+      - name: Upload simulator proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hisaab-sim-proof
+          if-no-files-found: warn
+          path: sim-proof
