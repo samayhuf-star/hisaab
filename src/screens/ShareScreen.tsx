@@ -6,8 +6,7 @@ import * as Sharing from 'expo-sharing';
 import { C, F, Btn, Card, Chip, useLive } from '../ui';
 import { getInvoice, getSetting, recordPayment } from '../db';
 import { buildUpiLink, formatRupees } from '../lib/format';
-
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+import { invoiceHtml } from '../lib/invoiceHtml';
 
 export default function ShareScreen({ route, navigation }: any) {
   const id = route.params.id as number;
@@ -36,13 +35,7 @@ export default function ShareScreen({ route, navigation }: any) {
     try { await Linking.openURL(url); } catch { Alert.alert('No email app', 'Set up the Mail app on your phone, then try again.'); }
   }
   async function pdf() {
-    const rows = lines.map((l) => `<tr><td>${esc(l.name)}</td><td>${l.qty}</td><td>${formatRupees(l.rate_paise, true)}</td><td>${l.gst_percent}%</td><td>${formatRupees(Math.round(l.qty * l.rate_paise), true)}</td></tr>`).join('');
-    const T = theme === 'warm' ? { a: '#C2410C', bg: '#FFF6EE', f: 'Georgia,serif' } : theme === 'mono' ? { a: '#111111', bg: '#FFFFFF', f: 'Courier New,monospace' } : { a: '#0F3D5E', bg: '#FFFFFF', f: 'Helvetica,Arial,sans-serif' };
-    const html = `<html><body style="font-family:${T.f};padding:24px;background:${T.bg};color:#222"><h2 style="color:${T.a};border-bottom:3px solid ${T.a};padding-bottom:6px">${esc(biz || 'Invoice')}</h2><p><b>${gstTotal ? 'TAX INVOICE' : 'BILL OF SUPPLY'}</b></p><p>${gstin ? 'GSTIN ' + esc(gstin) : ''}</p>
-      <p><b>${esc(inv.no)}</b> · ${inv.date}<br/>Bill to: ${esc(party.name)} ${party.gstin ? '(' + esc(party.gstin) + ')' : ''}${party.phone ? '<br/>Phone: ' + esc(party.phone) : ''}${party.email ? '<br/>Email: ' + esc(party.email) : ''}</p>
-      <table width="100%" border="1" cellspacing="0" cellpadding="6"><tr><th>Item</th><th>Qty</th><th>Rate</th><th>GST</th><th>Amount</th></tr>${rows}</table>
-      <p>Subtotal ${formatRupees(inv.subtotal_paise, true)}<br/>${inv.igst_paise ? 'IGST ' + formatRupees(inv.igst_paise, true) : 'CGST ' + formatRupees(inv.cgst_paise, true) + '<br/>SGST ' + formatRupees(inv.sgst_paise, true)}<br/>Round off ${formatRupees(inv.round_off_paise, true)}</p>
-      <h3>Total ${formatRupees(inv.total_paise)}</h3></body></html>`;
+    const html = invoiceHtml({ biz, gstin, theme, inv, lines, party });
     try {
       const { uri } = await Print.printToFileAsync({ html });
       if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: inv.no });

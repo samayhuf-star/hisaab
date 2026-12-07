@@ -21,6 +21,7 @@ import PaywallHost from './src/components/PaywallHost';
 import HomeScreen from './src/screens/HomeScreen';
 import NewBillScreen from './src/screens/NewBillScreen';
 import ShareScreen from './src/screens/ShareScreen';
+import LedgerScreen from './src/screens/LedgerScreen';
 import PartiesScreen from './src/screens/PartiesScreen';
 import ItemsScreen from './src/screens/ItemsScreen';
 import ReportsScreen from './src/screens/ReportsScreen';
@@ -93,6 +94,7 @@ export default function App() {
           <Stack.Screen name="NewBill" component={NewBillScreen} options={{ title: 'New bill' }} />
           <Stack.Screen name="Share" component={ShareScreen} options={{ title: 'Bill ready', headerBackVisible: false }} />
           <Stack.Screen name="AddParty" component={AddPartyScreen} options={{ title: 'Add party' }} />
+          <Stack.Screen name="Ledger" component={LedgerScreen} options={{ title: 'Party ledger' }} />
           <Stack.Screen name="AddItem" component={AddItemScreen} options={{ title: 'Add item' }} />
           <Stack.Screen name="PaymentIn" component={PaymentScreen} options={{ title: 'Record payment' }} />
           <Stack.Screen name="Scan" component={ScanScreen} options={{ title: 'Scan barcode' }} />

@@ -16,7 +16,7 @@ export default function ItemsScreen({ navigation }: any) {
         <Card key={i.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
           <View style={{ flex: 1 }}>
             <Text style={{ fontFamily: F.semi, fontSize: 15, color: C.ink }}>{i.name}</Text>
-            <Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted }}>GST {i.gst_percent}% · Stock {i.stock}</Text>
+            <Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted }}>GST {i.gst_percent}%{i.hsn ? ` · HSN ${i.hsn}` : ''}{i.track_stock === 0 ? '' : ` · Stock ${i.stock}`}</Text>
           </View>
           <Text style={{ fontFamily: F.bold, color: C.ink }}>{formatRupees(i.rate_paise)}</Text>
         </Card>
