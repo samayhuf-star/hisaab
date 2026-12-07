@@ -48,11 +48,12 @@ export function Btn({ label, onPress, kind = 'primary', disabled, style }: { lab
   );
 }
 
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export function Field({ label, ...p }: TextInputProps & { label: string }) {
   return (
     <View style={{ gap: 4 }}>
       <Text style={s.label}>{label}</Text>
-      <TextInput {...p} placeholderTextColor="#8A6B58" style={[s.input, p.style]} accessibilityLabel={label} />
+      <TextInput testID={slug(label)} {...p} placeholderTextColor="#8A6B58" style={[s.input, p.style]} accessibilityLabel={label} />
     </View>
   );
 }
@@ -65,7 +66,7 @@ export function StatePicker({ label, value, onChange, hint }: { label: string; v
   return (
     <View style={{ gap: 4 }}>
       <Text style={s.label}>{label}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => { setQ(''); setOpen(true); }} style={[s.input, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+      <Pressable testID={slug(label)} accessibilityRole="button" accessibilityLabel={label} onPress={() => { setQ(''); setOpen(true); }} style={[s.input, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
         <Text style={{ fontFamily: F.reg, fontSize: 15, color: value ? C.ink : '#8A6B58' }}>{stateLabel(value) || 'Choose state'}</Text>
         <Text style={{ fontFamily: F.bold, color: C.muted }}>▾</Text>
       </Pressable>
@@ -74,7 +75,7 @@ export function StatePicker({ label, value, onChange, hint }: { label: string; v
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' }}>
           <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '80%', padding: 16, gap: 10 }}>
             <Text style={{ fontFamily: F.bold, fontSize: 16, color: C.ink }}>{label}</Text>
-            <TextInput value={q} onChangeText={setQ} placeholder="Search state" placeholderTextColor="#8A6B58" accessibilityLabel="Search state" style={s.input} />
+            <TextInput value={q} onChangeText={setQ} placeholder="Search state" placeholderTextColor="#8A6B58" testID="search-state" accessibilityLabel="Search state" style={s.input} />
             <ScrollView keyboardShouldPersistTaps="handled">
               {value !== '' && (
                 <Pressable accessibilityRole="button" onPress={() => { onChange(''); setOpen(false); }} style={s.opt}><Text style={{ fontFamily: F.semi, color: C.due }}>Clear state</Text></Pressable>
