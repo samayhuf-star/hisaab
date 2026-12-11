@@ -2,3 +2,5 @@ node_modules
 dist
 .expo
 .env*
+ios
+android

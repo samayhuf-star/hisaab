@@ -1,46 +1,165 @@
 import { Platform } from 'react-native';
-import Purchases, { CustomerInfo, PURCHASES_ERROR_CODE, PurchasesPackage } from 'react-native-purchases';
-import RevenueCatUI from 'react-native-purchases-ui';
-import { buildOffers, collectPackages, PlanOffer } from './lib/plans';
+import {
+  ErrorCode,
+  fetchProducts,
+  finishTransaction,
+  getAvailablePurchases,
+  hasActiveSubscriptions,
+  initConnection,
+  purchaseErrorListener,
+  purchaseUpdatedListener,
+  requestPurchase,
+  restorePurchases,
+  deepLinkToSubscriptions,
+  type Product,
+  type ProductSubscription,
+  type Purchase,
+  type PurchaseError,
+} from 'expo-iap';
+import { currentEntitlementIOS, isEligibleForIntroOfferIOS } from 'expo-iap';
+import { buildOffers, IapStoreProduct, PlanOffer, SUBSCRIPTION_PRODUCT_IDS, ALL_PREMIUM_PRODUCT_IDS } from './lib/plans';
 import { presentPaywall } from './paywallBridge';
+import { logPurchaseFail, logPurchaseSuccess, logTrialStart } from './analytics';
 
-export const ENTITLEMENT = 'premium';
 export const FREE_BILLS_PER_MONTH = 50;
-let configured = false;
+
+const LIFETIME_IDS = ['hisaab_lifetime'];
+let connected = false;
+let connectPromise: Promise<boolean> | null = null;
+
+function subscriptionGroupId(): string | null {
+  const id = process.env.EXPO_PUBLIC_IAP_SUBSCRIPTION_GROUP_ID?.trim();
+  return id || null;
+}
+
+function introFromSubscription(product: ProductSubscription): IapStoreProduct['introPrice'] {
+  const intro = product.subscriptionOffers?.find(
+    (o) => o.type === 'introductory' && o.paymentMode === 'free-trial',
+  );
+  if (!intro?.period) return null;
+  return {
+    price: intro.price ?? 0,
+    periodUnit: intro.period.unit ?? 'DAY',
+    periodNumberOfUnits: intro.period.value ?? 0,
+  };
+}
+
+function mapProduct(product: Product | ProductSubscription): IapStoreProduct {
+  const isSub = product.type === 'subs';
+  const intro = isSub ? introFromSubscription(product as ProductSubscription) : null;
+  return {
+    productId: product.id,
+    priceString: product.displayPrice,
+    introPrice: intro,
+    raw: product,
+  };
+}
+
+async function ensureConnected(): Promise<boolean> {
+  if (connected) return true;
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return false;
+  if (!connectPromise) {
+    connectPromise = (async () => {
+      try {
+        const ok = await initConnection();
+        connected = ok;
+        return ok;
+      } catch {
+        connected = false;
+        return false;
+      }
+    })();
+  }
+  return connectPromise;
+}
+
+let listenersAttached = false;
+
+function attachPurchaseListeners() {
+  if (listenersAttached) return;
+  listenersAttached = true;
+  purchaseUpdatedListener(async (purchase: Purchase) => {
+    try {
+      await finishTransaction({ purchase, isConsumable: false });
+    } catch {
+      /* finish on next restore */
+    }
+  });
+  purchaseErrorListener(() => {});
+}
 
 export function initPurchases() {
-  const key = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : process.env.EXPO_PUBLIC_RC_ANDROID_KEY;
-  if (!key || configured) return;
-  try {
-    if (__DEV__) Purchases.setLogLevel(Purchases.LOG_LEVEL.DEBUG);
-    Purchases.configure({ apiKey: key });
-    if (Platform.OS === 'ios') Purchases.enableAdServicesAttributionTokenCollection();
-    configured = true;
-  } catch { /* app still works on free tier */ }
+  void (async () => {
+    attachPurchaseListeners();
+    await ensureConnected();
+  })();
 }
 
-export const isConfigured = () => configured;
-export const isPremium = (c: CustomerInfo) => !!c.entitlements.active[ENTITLEMENT];
+export const isConfigured = () => connected;
+
+async function introOfferEligible(): Promise<boolean> {
+  if (Platform.OS !== 'ios') return true;
+  const groupId = subscriptionGroupId();
+  if (!groupId) return true;
+  try {
+    return await isEligibleForIntroOfferIOS(groupId);
+  } catch {
+    return true;
+  }
+}
 
 export async function hasPremium(): Promise<boolean> {
-  if (!configured) return false;
-  try { return isPremium(await Purchases.getCustomerInfo()); } catch { return false; }
+  if (!(await ensureConnected())) return false;
+  try {
+    if (Platform.OS === 'ios') {
+      for (const sku of ALL_PREMIUM_PRODUCT_IDS) {
+        const ent = await currentEntitlementIOS(sku);
+        if (ent) return true;
+      }
+    }
+    if (await hasActiveSubscriptions(SUBSCRIPTION_PRODUCT_IDS)) return true;
+    const purchases = await getAvailablePurchases();
+    return purchases.some((p) => LIFETIME_IDS.includes(p.productId));
+  } catch {
+    return false;
+  }
 }
 
-export async function loadPlanOffers(): Promise<PlanOffer<PurchasesPackage>[]> {
-  if (!configured) return buildOffers<PurchasesPackage>([]);
-  try {
-    const offerings = await Purchases.getOfferings();
-    return buildOffers(collectPackages(offerings));
-  } catch {
-    return buildOffers<PurchasesPackage>([]);
+export async function loadPlanOffers(): Promise<PlanOffer[]> {
+  if (!(await ensureConnected())) {
+    throw new Error('Store not available');
   }
+  const subSkus = PLANS_SUB_SKUS();
+  const inAppSkus = PLANS_INAPP_SKUS();
+  const introEligible = await introOfferEligible();
+  const products: IapStoreProduct[] = [];
+  try {
+    if (subSkus.length) {
+      const subs = (await fetchProducts({ skus: subSkus, type: 'subs' })) ?? [];
+      products.push(...subs.map((p) => mapProduct(p as ProductSubscription)));
+    }
+    if (inAppSkus.length) {
+      const items = (await fetchProducts({ skus: inAppSkus, type: 'in-app' })) ?? [];
+      products.push(...items.map((p) => mapProduct(p)));
+    }
+  } catch (e) {
+    throw e instanceof Error ? e : new Error('Could not load products');
+  }
+  return buildOffers(products, { introEligible });
+}
+
+function PLANS_SUB_SKUS(): string[] {
+  return [...new Set(SUBSCRIPTION_PRODUCT_IDS)];
+}
+
+function PLANS_INAPP_SKUS(): string[] {
+  return [...new Set(LIFETIME_IDS)];
 }
 
 export function purchaseWasCancelled(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
-  const e = error as { userCancelled?: boolean | null; code?: string };
-  return e.userCancelled === true || e.code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR;
+  const e = error as PurchaseError & { userCancelled?: boolean };
+  return e.code === ErrorCode.UserCancelled || e.userCancelled === true;
 }
 
 export function purchaseErrorMessage(error: unknown): string {
@@ -51,28 +170,66 @@ export function purchaseErrorMessage(error: unknown): string {
   return 'Something went wrong. Please try again.';
 }
 
-export async function purchasePlan(pkg: PurchasesPackage): Promise<boolean> {
-  const { customerInfo } = await Purchases.purchasePackage(pkg);
-  return isPremium(customerInfo);
+export async function purchasePlan(offer: PlanOffer): Promise<boolean> {
+  const productId = offer.resolvedProductId ?? offer.plan.productIds[0];
+  if (!productId) throw new Error('No product id for plan');
+  if (!(await ensureConnected())) throw new Error('Store not available');
+
+  if (offer.trialDays != null && offer.trialEligible) {
+    await logTrialStart(productId);
+  }
+
+  const isSub = offer.plan.storeKind === 'subs';
+  await requestPurchase({
+    request: {
+      apple: { sku: productId },
+      google: { skus: [productId] },
+    },
+    type: isSub ? 'subs' : 'in-app',
+  });
+  const premium = await hasPremium();
+  if (premium) await logPurchaseSuccess(productId);
+  else await logPurchaseFail(productId, 'entitlement_inactive');
+  return premium;
 }
 
 /** Shows the paywall when the free limit is hit. Returns true if the user may continue. */
 export async function ensureCanBill(billsThisMonth: number): Promise<boolean> {
   if (billsThisMonth < FREE_BILLS_PER_MONTH) return true;
-  if (!configured) return true; // no key in this build: never block the user
+  if (!(await ensureConnected())) return true;
   if (await hasPremium()) return true;
-  if (await presentPaywall()) return true;
+  if (await presentPaywall('bill_limit')) return true;
   return hasPremium();
 }
 
 export async function openPaywall() {
-  await presentPaywall();
+  await presentPaywall('settings');
 }
+
 export async function openCustomerCenter() {
-  if (!configured) return;
-  try { await RevenueCatUI.presentCustomerCenter(); } catch { /* ignore */ }
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
+  if (!(await ensureConnected())) return;
+  try {
+    await deepLinkToSubscriptions({});
+  } catch {
+    /* user can open Settings manually */
+  }
 }
+
 export async function restore(): Promise<boolean | null> {
-  if (!configured) return null;
-  try { return isPremium(await Purchases.restorePurchases()); } catch { return null; }
+  if (!(await ensureConnected())) return null;
+  try {
+    await restorePurchases();
+    const purchases = await getAvailablePurchases();
+    for (const purchase of purchases) {
+      try {
+        await finishTransaction({ purchase, isConsumable: false });
+      } catch {
+        /* continue */
+      }
+    }
+    return await hasPremium();
+  } catch {
+    return null;
+  }
 }

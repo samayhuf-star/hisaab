@@ -482,3 +482,14 @@ export async function clearIntroPaywall() {
   const m = await getMeta();
   await m.runAsync("INSERT OR REPLACE INTO kv(key,value) VALUES('intro_paywall','0')");
 }
+
+export async function isFirstLaunchPaywallComplete(): Promise<boolean> {
+  const m = await getMeta();
+  const r = await m.getFirstAsync<{ value: string }>("SELECT value FROM kv WHERE key='first_launch_paywall'");
+  return r?.value === '1';
+}
+
+export async function markFirstLaunchPaywallComplete() {
+  const m = await getMeta();
+  await m.runAsync("INSERT OR REPLACE INTO kv(key,value) VALUES('first_launch_paywall','1')");
+}

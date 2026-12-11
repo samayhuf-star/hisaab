@@ -1,106 +1,81 @@
 import {
   buildOffers,
-  collectPackages,
   freeTrialDays,
   PLANS,
   planDetail,
   purchaseCaption,
   purchaseCta,
-  StorePackageLike,
+  IapStoreProduct,
   subscriptionDisclosure,
 } from '../lib/plans';
 
-function pkg(input: {
-  identifier: string;
-  packageType: string;
+function product(input: {
   productId: string;
   priceString: string;
-  introPrice?: StorePackageLike['product']['introPrice'];
-}): StorePackageLike {
+  introPrice?: IapStoreProduct['introPrice'];
+}): IapStoreProduct {
   return {
-    identifier: input.identifier,
-    packageType: input.packageType,
-    product: {
-      identifier: input.productId,
-      priceString: input.priceString,
-      introPrice: input.introPrice ?? null,
-    },
+    productId: input.productId,
+    priceString: input.priceString,
+    introPrice: input.introPrice ?? null,
+    raw: {},
   };
 }
 
 describe('plan offers', () => {
-  it('shows the four fallback prices and a 7-day trial on each subscription', () => {
+  it('returns empty live offers when the store returned no products', () => {
     const offers = buildOffers([]);
     expect(offers.map((offer) => offer.plan.id)).toEqual(['weekly', 'monthly', 'yearly', 'lifetime']);
-    expect(offers.map((offer) => offer.priceLabel)).toEqual(['$2.99/week', '$5.99/month', '$29.99/year', '$39.99 one-time']);
-    expect(offers.map((offer) => offer.live)).toEqual([false, false, false, false]);
-    expect(offers.map((offer) => offer.trialDays)).toEqual([7, 7, 7, null]);
-    for (const offer of offers) {
-      if (offer.plan.id === 'lifetime') {
-        expect(planDetail(offer)).toBe('One-time purchase. Does not renew.');
-        expect(purchaseCta(offer)).toBe('Buy Lifetime');
-        expect(purchaseCaption(offer)).toBe('$39.99 one-time. Does not renew.');
-      } else {
-        expect(planDetail(offer)).toBe(`7-day free trial, then ${offer.priceLabel}. Auto-renews until you cancel.`);
-        expect(purchaseCta(offer)).toBe('Start 7-day free trial');
-        expect(purchaseCaption(offer)).toBe(`Then ${offer.priceLabel}. Cancel anytime before the trial ends.`);
-      }
-    }
+    expect(offers.every((offer) => !offer.live)).toBe(true);
+    expect(offers.every((offer) => offer.priceLabel === '')).toBe(true);
   });
 
-  it('uses the store price and keeps a free week as a 7-day trial', () => {
-    const weekly = pkg({
-      identifier: '$rc_weekly',
-      packageType: 'WEEKLY',
+  it('uses localized store prices and a 7-day trial when eligible', () => {
+    const weekly = product({
       productId: 'hisaab_weekly',
       priceString: '₹249',
       introPrice: { price: 0, periodUnit: 'WEEK', periodNumberOfUnits: 1 },
     });
-    const offer = buildOffers([weekly]).find((item) => item.plan.id === 'weekly');
+    const offer = buildOffers([weekly], { introEligible: true }).find((item) => item.plan.id === 'weekly');
     expect(offer?.live).toBe(true);
     expect(offer?.priceLabel).toBe('₹249/week');
     expect(offer?.trialDays).toBe(7);
     expect(freeTrialDays({ price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 })).toBe(7);
+    expect(planDetail(offer!)).toContain('7-day free trial');
+    expect(purchaseCta(offer!)).toBe('Start 7-day free trial');
+    expect(purchaseCaption(offer!)).toContain('Then ₹249/week');
   });
 
   it('does not call a paid intro a free trial', () => {
-    const monthly = pkg({
-      identifier: '$rc_monthly',
-      packageType: 'MONTHLY',
+    const monthly = product({
       productId: 'hisaab_monthly',
       priceString: '$5.99',
       introPrice: { price: 0.99, periodUnit: 'DAY', periodNumberOfUnits: 7 },
     });
-    const offer = buildOffers([monthly]).find((item) => item.plan.id === 'monthly');
+    const offer = buildOffers([monthly], { introEligible: true }).find((item) => item.plan.id === 'monthly');
     expect(offer?.trialDays).toBeNull();
     expect(planDetail(offer!)).toBe('Renews automatically at $5.99/month until you cancel.');
     expect(purchaseCta(offer!)).toBe('Subscribe Monthly');
   });
 
-  it('maps package type, RevenueCat package id, and product id', () => {
-    const offers = buildOffers([
-      pkg({ identifier: 'custom_week', packageType: 'WEEKLY', productId: 'other', priceString: '$3.00' }),
-      pkg({ identifier: '$rc_monthly', packageType: 'CUSTOM', productId: 'other', priceString: '$6.00' }),
-      pkg({ identifier: 'custom_year', packageType: 'CUSTOM', productId: 'hisaab_yearly', priceString: '$30.00' }),
-      pkg({ identifier: '$rc_lifetime', packageType: 'LIFETIME', productId: 'hisaab_lifetime', priceString: '$40.00' }),
-    ]);
+  it('maps products by product id across all plans', () => {
+    const offers = buildOffers(
+      [
+        product({ productId: 'hisaab_weekly', priceString: '$3.00' }),
+        product({ productId: 'hisaab_monthly', priceString: '$6.00' }),
+        product({ productId: 'hisaab_yearly', priceString: '$30.00' }),
+        product({ productId: 'hisaab_lifetime', priceString: '$40.00' }),
+      ],
+      { introEligible: false },
+    );
     expect(offers.find((offer) => offer.plan.id === 'weekly')?.amount).toBe('$3.00');
     expect(offers.find((offer) => offer.plan.id === 'monthly')?.amount).toBe('$6.00');
     expect(offers.find((offer) => offer.plan.id === 'yearly')?.amount).toBe('$30.00');
     expect(offers.find((offer) => offer.plan.id === 'lifetime')?.amount).toBe('$40.00');
-  });
-
-  it('prefers the current offering when the same plan exists twice', () => {
-    const current = pkg({ identifier: '$rc_annual', packageType: 'ANNUAL', productId: 'hisaab_yearly', priceString: '$29.99' });
-    const other = pkg({ identifier: 'annual_old', packageType: 'ANNUAL', productId: 'hisaab_annual', priceString: '$79.00' });
-    const packages = collectPackages({
-      current: { availablePackages: [current] },
-      all: {
-        default: { availablePackages: [current] },
-        value: { availablePackages: [other] },
-      },
-    });
-    expect(buildOffers(packages).find((offer) => offer.plan.id === 'yearly')?.amount).toBe('$29.99');
+    const life = offers.find((offer) => offer.plan.id === 'lifetime');
+    expect(planDetail(life!)).toBe('One-time purchase. Does not renew.');
+    expect(purchaseCta(life!)).toBe('Buy Lifetime');
+    expect(purchaseCaption(life!)).toBe('$40.00 one-time. Does not renew.');
   });
 
   it('keeps product ids aligned with the four plans', () => {

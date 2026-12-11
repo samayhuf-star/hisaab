@@ -1,50 +1,28 @@
-const storeProfiles = new Set(['production', 'preview']);
+const fs = require('fs');
+const path = require('path');
 
-const ONESIGNAL_APP_ID = '76710351-f07a-47af-afee-275a0679441f';
+const appJson = require('./app.json');
+const googleServicesPlist = './GoogleService-Info.plist';
+const hasFirebasePlist = fs.existsSync(path.join(__dirname, googleServicesPlist));
 
-/** OneSignal plugin first, with APNs mode matching the EAS profile. */
-module.exports = ({ config }) => {
-  const profile = process.env.EAS_BUILD_PROFILE || '';
-  const storeBuild = storeProfiles.has(profile);
-  const plugins = (config.plugins ?? []).filter((plugin) => {
-    const name = Array.isArray(plugin) ? plugin[0] : plugin;
-    return name !== 'onesignal-expo-plugin';
-  });
-  const fromEnv = typeof process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID === 'string'
-    ? process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID.trim()
-    : '';
-  const extraId = typeof config.extra?.oneSignalAppId === 'string' ? config.extra.oneSignalAppId.trim() : '';
-  const usable = (value) => value && value.toUpperCase() !== 'PENDING' ? value : '';
-  const modes = config.ios?.infoPlist?.UIBackgroundModes ?? [];
-  const backgroundModes = modes.includes('remote-notification') ? modes : [...modes, 'remote-notification'];
+const plugins = [...appJson.expo.plugins, 'expo-iap'];
+if (hasFirebasePlist) {
+  plugins.push('@react-native-firebase/app', '@react-native-firebase/analytics');
+}
 
-  return {
-    ...config,
+/** @type {import('expo/config').ExpoConfig} */
+module.exports = {
+  expo: {
+    ...appJson.expo,
     ios: {
-      ...config.ios,
-      infoPlist: {
-        ...(config.ios?.infoPlist ?? {}),
-        UIBackgroundModes: backgroundModes,
-      },
-      entitlements: {
-        ...(config.ios?.entitlements ?? {}),
-        'aps-environment': storeBuild ? 'production' : 'development',
-      },
+      ...appJson.expo.ios,
+      buildNumber: '2',
+      ...(hasFirebasePlist ? { googleServicesFile: googleServicesPlist } : {}),
     },
+    plugins,
     extra: {
-      ...config.extra,
-      oneSignalAppId: usable(fromEnv) || usable(extraId) || ONESIGNAL_APP_ID,
+      ...appJson.expo.extra,
+      firebaseEnabled: hasFirebasePlist,
     },
-    plugins: [
-      [
-        'onesignal-expo-plugin',
-        {
-          mode: storeBuild ? 'production' : 'development',
-          disableLocation: true,
-          smallIconAccentColor: '#C2410C',
-        },
-      ],
-      ...plugins,
-    ],
-  };
+  },
 };
