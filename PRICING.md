@@ -35,15 +35,15 @@ Superseded by Decision 1 Dec 2026.
 - RevenueCat project "Hisaab" (96887c41), iOS app appe18729def2, entitlement `premium`, offering `default` ($rc_monthly = hisaab_monthly, $rc_annual = hisaab_yearly) with a RevenueCat paywall attached.
 - App Store Connect: subscription group "Hisaab Premium", products hisaab_monthly (₹99) and hisaab_yearly (₹799), 175 territories, equalized from India price. Still needs a review screenshot before submission.
 
-## Decision 1 Dec 2026
+## Decision 1 Dec 2026 (updated — StoreKit 2 in-app paywall)
 
-Hisaab Premium is four plans. Weekly, monthly, and yearly include a 7-day free trial and then auto-renew. Lifetime is a one-time purchase with no trial and no renewal. The paywall reads the localized price from the RevenueCat offering and falls back to the USD amounts below when that package is missing. Entitlement stays `premium`. The free tier stays 50 bills a month.
+Hisaab Premium is four plans in App Store Connect. Weekly and monthly auto-renew with **no** free trial. **Yearly** alone has a 7-day free trial. Lifetime is a non-consumable one-time purchase. The paywall uses **StoreKit 2** (`expo-iap`) with localized prices and USD fallbacks below. The free tier stays 50 bills a month.
 
-| Plan | Fallback price | Trial | RevenueCat package | Product id |
-|---|---|---|---|---|
-| Weekly | $2.99/week | 7 days | `$rc_weekly` | `hisaab_weekly` |
-| Monthly | $5.99/month | 7 days | `$rc_monthly` | `hisaab_monthly` |
-| Yearly | $29.99/year | 7 days | `$rc_annual` | `hisaab_yearly` |
-| Lifetime | $39.99 one-time | none | `$rc_lifetime` | `hisaab_lifetime` |
+| Plan | Fallback price | Trial | Product id |
+|---|---|---|---|
+| Weekly | $2.99/week | none | `hisaab_weekly` |
+| Monthly | $5.99/month | none | `hisaab_monthly` |
+| Yearly | $29.99/year | 7 days | `hisaab_yearly` / `hisaab_annual` |
+| Lifetime | $39.99 one-time | none | `hisaab_lifetime` |
 
-Non-Pro users see this paywall after onboarding, with a Close path, Restore Purchases, and links to the Terms of Use and Privacy Policy. The same screen opens from Settings and when the free bill limit is reached.
+Non-Pro users see the paywall during onboarding (after each screen), after onboarding, from Settings, and at the free bill limit. Payments are handled by Apple; no third-party subscription SDK.

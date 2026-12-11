@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Linking, Platform, Pressable, ScrollView, Tex
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Btn, C, F } from '../ui';
 import { PRIVACY_URL, TERMS_URL } from '../lib/legal';
-import { PlanId, PlanOffer, planDetail, purchaseCaption, purchaseCta, subscriptionDisclosure } from '../lib/plans';
+import { buildOffers, PlanId, PlanOffer, planDetail, purchaseCaption, purchaseCta, subscriptionDisclosure } from '../lib/plans';
 import {
   FREE_BILLS_PER_MONTH,
   isConfigured,
@@ -13,7 +13,7 @@ import {
   purchaseWasCancelled,
   restore,
 } from '../premium';
-import { logPaywallView, logPurchaseAttempt, logPurchaseFail, type PaywallPlacement } from '../analytics';
+import { logPaywallView, logPurchaseAttempt, logPurchaseFail, type PaywallContext } from '../analytics';
 
 const H = 'Fraunces_700Bold';
 
@@ -24,86 +24,55 @@ function billingPlatform(): 'ios' | 'android' | 'other' {
 }
 
 export default function PaywallScreen({
-  placement,
+  paywallContext,
   onClose,
   onUnlocked,
 }: {
-  placement: PaywallPlacement;
+  paywallContext: PaywallContext;
   onClose: () => void;
   onUnlocked: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const [offers, setOffers] = useState<PlanOffer[]>([]);
+  const [offers, setOffers] = useState<PlanOffer[]>(() => buildOffers([]));
   const [selected, setSelected] = useState<PlanId>('yearly');
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [loadError, setLoadError] = useState('');
+  const [storeBanner, setStoreBanner] = useState('');
   const [busy, setBusy] = useState(false);
   const offer = offers.find((item) => item.plan.id === selected) ?? offers[0];
-  const liveOffers = offers.filter((o) => o.live);
-  const hasLiveProducts = liveOffers.length > 0;
+  const hasLiveProducts = offers.some((o) => o.live);
 
   const refresh = useCallback(async () => {
     if (Platform.OS !== 'ios' && Platform.OS !== 'android') {
+      setOffers(buildOffers([]));
       setLoadState('error');
-      setLoadError('In-app purchases are not available on this platform.');
-      setOffers([]);
+      setStoreBanner('In-app purchases are not available on this platform.');
       return;
     }
     setLoadState('loading');
-    setLoadError('');
+    setStoreBanner('');
     try {
       const next = await loadPlanOffers();
       setOffers(next);
-      const anyLive = next.some((o) => o.live);
-      setLoadState(anyLive ? 'ready' : 'error');
-      if (!anyLive) {
-        setLoadError(
-          'We could not load subscription prices from the App Store. Check your connection and try again.',
-        );
+      setLoadState('ready');
+      if (!next.some((o) => o.live)) {
+        setStoreBanner('Could not reach the App Store. Prices shown are estimates — try again before you buy.');
       }
     } catch (e) {
-      setOffers([]);
-      setLoadState('error');
-      setLoadError(e instanceof Error ? e.message : 'Could not load products.');
+      setOffers(buildOffers([]));
+      setLoadState('ready');
+      setStoreBanner(e instanceof Error ? e.message : 'Could not load products from the App Store.');
     }
   }, []);
 
   useEffect(() => {
     let cancelled = false;
-    void logPaywallView(placement);
+    void logPaywallView(paywallContext);
     void (async () => {
-      if (Platform.OS !== 'ios' && Platform.OS !== 'android') {
-        if (!cancelled) {
-          setLoadState('error');
-          setLoadError('In-app purchases are not available on this platform.');
-          setOffers([]);
-        }
-        return;
-      }
-      if (!cancelled) {
-        setLoadState('loading');
-        setLoadError('');
-      }
-      try {
-        const next = await loadPlanOffers();
-        if (cancelled) return;
-        setOffers(next);
-        const anyLive = next.some((o) => o.live);
-        setLoadState(anyLive ? 'ready' : 'error');
-        if (!anyLive) {
-          setLoadError(
-            'We could not load subscription prices from the App Store. Check your connection and try again.',
-          );
-        }
-      } catch (e) {
-        if (cancelled) return;
-        setOffers([]);
-        setLoadState('error');
-        setLoadError(e instanceof Error ? e.message : 'Could not load products.');
-      }
+      if (cancelled) return;
+      await refresh();
     })();
     return () => { cancelled = true; };
-  }, [placement]);
+  }, [paywallContext, refresh]);
 
   function openLink(url: string) {
     Linking.openURL(url).catch(() => Alert.alert('Link unavailable', 'Could not open that page.'));
@@ -115,11 +84,12 @@ export default function PaywallScreen({
       Alert.alert('Purchases unavailable', 'Purchases are not available in this build.');
       return;
     }
-    if (!offer.storeProduct || !offer.resolvedProductId) {
-      Alert.alert('Plan unavailable', 'This plan is not available to purchase yet. Try another plan, or restore a previous purchase.');
+    if (!offer.storeProduct) {
+      Alert.alert('Plan unavailable', 'Connect to the App Store to load this plan, then try again.');
       return;
     }
-    const productId = offer.resolvedProductId;
+    const productId = offer.resolvedProductId ?? offer.plan.productIds[0];
+    if (!productId) return;
     setBusy(true);
     await logPurchaseAttempt(productId);
     try {
@@ -176,16 +146,14 @@ export default function PaywallScreen({
           </View>
         )}
 
-        {loadState === 'error' && (
+        {loadState === 'ready' && !!storeBanner && (
           <View style={{ borderRadius: 16, borderWidth: 1, borderColor: C.border, backgroundColor: C.card, padding: 16, gap: 10 }}>
-            <Text style={{ fontFamily: F.semi, fontSize: 16, color: C.ink }}>Could not load plans</Text>
-            <Text style={{ fontFamily: F.reg, fontSize: 14, color: C.muted, lineHeight: 20 }}>{loadError}</Text>
-            <Btn label="Try again" onPress={() => { void refresh(); }} disabled={busy} />
+            <Text style={{ fontFamily: F.reg, fontSize: 14, color: C.muted, lineHeight: 20 }}>{storeBanner}</Text>
+            {!hasLiveProducts && <Btn label="Try again" onPress={() => { void refresh(); }} disabled={busy} />}
           </View>
         )}
 
-        {hasLiveProducts && offers.map((item) => {
-          if (!item.live) return null;
+        {loadState === 'ready' && offers.map((item) => {
           const on = item.plan.id === offer?.plan.id;
           return (
             <Pressable
@@ -202,19 +170,20 @@ export default function PaywallScreen({
               </View>
               <Text style={{ fontFamily: F.semi, fontSize: 13, color: C.greenDark }}>
                 {item.plan.cadence ? 'Auto-renewable subscription' : 'One-time purchase'} · {item.plan.lengthLabel}
+                {!item.live ? ' · estimate' : ''}
               </Text>
               <Text style={{ fontFamily: F.reg, fontSize: 14, color: C.ink, lineHeight: 20 }}>{planDetail(item)}</Text>
             </Pressable>
           );
         })}
 
-        {loadState === 'ready' && !hasLiveProducts && (
-          <Text style={{ fontFamily: F.reg, fontSize: 14, color: C.muted }}>No purchasable plans are available right now.</Text>
-        )}
-
-        {offer?.live && loadState === 'ready' && (
+        {loadState === 'ready' && offer && (
           <>
-            <Btn label={busy ? 'Please wait…' : purchaseCta(offer)} onPress={buy} disabled={busy || !offer.storeProduct} />
+            <Btn
+              label={busy ? 'Please wait…' : purchaseCta(offer)}
+              onPress={buy}
+              disabled={busy || !offer.storeProduct}
+            />
             <Text style={{ fontFamily: F.semi, fontSize: 13, color: C.ink, textAlign: 'center' }}>{purchaseCaption(offer)}</Text>
           </>
         )}

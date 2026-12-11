@@ -3,11 +3,11 @@ import { Modal, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import PaywallScreen from '../screens/PaywallScreen';
 import { setPaywallPresenter } from '../paywallBridge';
-import type { PaywallPlacement } from '../analytics';
+import type { PaywallContext } from '../analytics';
 
 export default function PaywallHost({ children }: { children: React.ReactNode }) {
   const [visible, setVisible] = useState(false);
-  const [placement, setPlacement] = useState<PaywallPlacement>('other');
+  const [paywallContext, setPaywallContext] = useState<PaywallContext>({ placement: 'other' });
   const pending = useRef<((ok: boolean) => void)[]>([]);
   const finished = useRef(false);
 
@@ -19,9 +19,9 @@ export default function PaywallHost({ children }: { children: React.ReactNode })
     waiters.forEach((resolve) => resolve(ok));
   }, []);
 
-  const present = useCallback((nextPlacement: PaywallPlacement) => {
+  const present = useCallback((ctx: PaywallContext) => {
     finished.current = false;
-    setPlacement(nextPlacement);
+    setPaywallContext(ctx);
     setVisible(true);
     return new Promise<boolean>((resolve) => {
       pending.current.push(resolve);
@@ -45,7 +45,7 @@ export default function PaywallHost({ children }: { children: React.ReactNode })
         {visible ? (
           <SafeAreaProvider>
             <PaywallScreen
-              placement={placement}
+              paywallContext={paywallContext}
               onClose={() => finish(false)}
               onUnlocked={() => finish(true)}
             />

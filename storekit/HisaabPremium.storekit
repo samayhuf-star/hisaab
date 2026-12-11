@@ -3,7 +3,7 @@
   "nonRenewingSubscriptions": [],
   "products": [
     {
-      "displayPrice": "29.99",
+      "displayPrice": "39.99",
       "familyShareable": false,
       "internalID": "HISAAB_LIFETIME",
       "localizations": [
@@ -41,13 +41,7 @@
           "familyShareable": false,
           "groupNumber": 1,
           "internalID": "HISAAB_WEEKLY",
-          "introductoryOffer": {
-            "internalID": "HISAAB_WEEKLY_TRIAL",
-            "paymentMode": "free",
-            "subscriptionPeriod": "P1W",
-            "numberOfPeriods": 1,
-            "displayPrice": "0.00"
-          },
+          "introductoryOffer": null,
           "localizations": [
             {
               "description": "Weekly unlimited bills",
@@ -68,13 +62,7 @@
           "familyShareable": false,
           "groupNumber": 2,
           "internalID": "HISAAB_MONTHLY",
-          "introductoryOffer": {
-            "internalID": "HISAAB_MONTHLY_TRIAL",
-            "paymentMode": "free",
-            "subscriptionPeriod": "P1W",
-            "numberOfPeriods": 1,
-            "displayPrice": "0.00"
-          },
+          "introductoryOffer": null,
           "localizations": [
             {
               "description": "Monthly unlimited bills",

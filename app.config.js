@@ -16,7 +16,7 @@ module.exports = {
     ...appJson.expo,
     ios: {
       ...appJson.expo.ios,
-      buildNumber: '2',
+      buildNumber: '3',
       ...(hasFirebasePlist ? { googleServicesFile: googleServicesPlist } : {}),
     },
     plugins,

@@ -8,14 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import { Fraunces_700Bold } from '@expo-google-fonts/fraunces';
-import {
-  clearIntroPaywall,
-  introPaywallPending,
-  isFirstLaunchPaywallComplete,
-  isOnboarded,
-  markFirstLaunchPaywallComplete,
-  subscribe,
-} from './src/db';
+import { clearIntroPaywall, introPaywallPending, isOnboarded, subscribe } from './src/db';
 import { refreshDueReminder } from './src/lib/reminders';
 import OnboardingScreen from './src/screens/OnboardingScreen';
 import VoiceAssistant from './src/components/VoiceAssistant';
@@ -69,22 +62,15 @@ export default function App() {
     let active = true;
     (async () => {
       try {
-        const premium = await hasPremium();
-        if (!(await isFirstLaunchPaywallComplete())) {
-          if (!active) return;
-          if (!premium) await presentPaywall('first_launch');
-          if (!active) return;
-          await markFirstLaunchPaywallComplete();
-        }
         const done = await isOnboarded();
         if (!active) return;
         if (!done) {
           setOnb(false);
           return;
         }
-        if ((await introPaywallPending()) && !premium && !(await hasPremium())) {
+        if ((await introPaywallPending()) && !(await hasPremium())) {
           if (!active) return;
-          await presentPaywall('post_onboarding');
+          await presentPaywall({ placement: 'post_onboarding' });
           if (!active) return;
         }
         if (!active) return;
@@ -99,7 +85,6 @@ export default function App() {
   useEffect(() => { refreshDueReminder().catch(() => {}); return subscribe(() => { refreshDueReminder().catch(() => {}); }); }, []);
   async function finishOnboarding() {
     await logOnboardingComplete();
-    if (!(await hasPremium())) await presentPaywall('post_onboarding');
     await clearIntroPaywall();
     setOnb(true);
   }

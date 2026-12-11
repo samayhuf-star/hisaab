@@ -17,13 +17,20 @@ import {
   type PurchaseError,
 } from 'expo-iap';
 import { currentEntitlementIOS, isEligibleForIntroOfferIOS } from 'expo-iap';
-import { buildOffers, IapStoreProduct, PlanOffer, SUBSCRIPTION_PRODUCT_IDS, ALL_PREMIUM_PRODUCT_IDS } from './lib/plans';
+import {
+  buildOffers,
+  IapStoreProduct,
+  LIFETIME_PRODUCT_IDS,
+  PlanOffer,
+  SUBSCRIPTION_PRODUCT_IDS,
+  ALL_PREMIUM_PRODUCT_IDS,
+} from './lib/plans';
 import { presentPaywall } from './paywallBridge';
 import { logPurchaseFail, logPurchaseSuccess, logTrialStart } from './analytics';
 
 export const FREE_BILLS_PER_MONTH = 50;
 
-const LIFETIME_IDS = ['hisaab_lifetime'];
+const LIFETIME_IDS = LIFETIME_PRODUCT_IDS;
 let connected = false;
 let connectPromise: Promise<boolean> | null = null;
 
@@ -198,12 +205,12 @@ export async function ensureCanBill(billsThisMonth: number): Promise<boolean> {
   if (billsThisMonth < FREE_BILLS_PER_MONTH) return true;
   if (!(await ensureConnected())) return true;
   if (await hasPremium()) return true;
-  if (await presentPaywall('bill_limit')) return true;
+  if (await presentPaywall({ placement: 'bill_limit' })) return true;
   return hasPremium();
 }
 
 export async function openPaywall() {
-  await presentPaywall('settings');
+  await presentPaywall({ placement: 'settings' });
 }
 
 export async function openCustomerCenter() {

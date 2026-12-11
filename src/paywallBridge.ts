@@ -1,6 +1,6 @@
-import type { PaywallPlacement } from './analytics';
+import type { PaywallContext } from './analytics';
 
-type Presenter = (placement: PaywallPlacement) => Promise<boolean>;
+type Presenter = (ctx: PaywallContext) => Promise<boolean>;
 
 let presenter: Presenter | null = null;
 
@@ -9,7 +9,7 @@ export function setPaywallPresenter(next: Presenter | null) {
 }
 
 /** Opens the in-app paywall. Resolves true when Premium is unlocked. */
-export function presentPaywall(placement: PaywallPlacement = 'other'): Promise<boolean> {
+export function presentPaywall(ctx: PaywallContext = { placement: 'other' }): Promise<boolean> {
   if (!presenter) return Promise.resolve(false);
-  return presenter(placement);
+  return presenter(ctx);
 }
