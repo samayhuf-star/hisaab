@@ -8,15 +8,14 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import { Fraunces_700Bold } from '@expo-google-fonts/fraunces';
-import { clearIntroPaywall, introPaywallPending, isOnboarded, subscribe } from './src/db';
+import { isOnboarded, subscribe } from './src/db';
 import { refreshDueReminder } from './src/lib/reminders';
 import OnboardingScreen from './src/screens/OnboardingScreen';
 import VoiceAssistant from './src/components/VoiceAssistant';
 import ScanScreen from './src/screens/ScanScreen';
 import { C, F, Icon } from './src/ui';
-import { hasPremium, initPurchases } from './src/premium';
+import { initPurchases, showPostOnboardingPaywall } from './src/premium';
 import { initOneSignal } from './src/onesignal';
-import { presentPaywall } from './src/paywallBridge';
 import PaywallHost from './src/components/PaywallHost';
 import HomeScreen from './src/screens/HomeScreen';
 import NewBillScreen from './src/screens/NewBillScreen';
@@ -26,6 +25,8 @@ import ItemsScreen from './src/screens/ItemsScreen';
 import ReportsScreen from './src/screens/ReportsScreen';
 import BackupScreen from './src/screens/BackupScreen';
 import { AddItemScreen, AddPartyScreen, PaymentScreen, SettingsScreen } from './src/screens/FormScreens';
+import { logAppOpen, logOnboardingComplete } from './src/analytics';
+import { maybeShowRetentionPaywall } from './src/lib/paywallSchedule';
 
 initPurchases();
 initOneSignal();
@@ -54,20 +55,20 @@ export default function App() {
   const [onb, setOnb] = useState<boolean | null>(null);
   const [route, setRoute] = useState('Tabs');
   useEffect(() => {
+    void logAppOpen();
+  }, []);
+  useEffect(() => {
     if (!ok) return;
     let active = true;
     (async () => {
       try {
         const done = await isOnboarded();
         if (!active) return;
-        if (!done) { setOnb(false); return; }
-        if ((await introPaywallPending()) && !(await hasPremium())) {
-          if (!active) return;
-          await presentPaywall();
-          if (!active) return;
+        if (!done) {
+          setOnb(false);
+          return;
         }
-        if (!active) return;
-        if (await introPaywallPending()) await clearIntroPaywall();
+        await maybeShowRetentionPaywall();
         if (active) setOnb(true);
       } catch {
         if (active) setOnb(true);
@@ -77,8 +78,8 @@ export default function App() {
   }, [ok]);
   useEffect(() => { refreshDueReminder().catch(() => {}); return subscribe(() => { refreshDueReminder().catch(() => {}); }); }, []);
   async function finishOnboarding() {
-    if (!(await hasPremium())) await presentPaywall();
-    await clearIntroPaywall();
+    await logOnboardingComplete();
+    await showPostOnboardingPaywall();
     setOnb(true);
   }
   const hdr = { headerTitleStyle: { fontFamily: F.bold }, headerTintColor: C.ink, headerStyle: { backgroundColor: C.bg }, headerShadowVisible: false };

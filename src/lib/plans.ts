@@ -1,19 +1,23 @@
 export const PLAN_IDS = ['weekly', 'monthly', 'yearly', 'lifetime'] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
 
+export const LIFETIME_APP_TRIAL_DAYS = 7;
+
 export type PlanDefinition = {
   id: PlanId;
   title: string;
   lengthLabel: string;
   cadence: 'week' | 'month' | 'year' | null;
   fallbackPrice: string;
+  /** StoreKit introductory trial (yearly only). */
   trialDays: number | null;
-  packageType: string;
-  packageIds: string[];
+  /** App-managed trial for lifetime (not a StoreKit intro). */
+  appTrialDays: number | null;
   productIds: string[];
+  storeKind: 'subs' | 'in-app';
 };
 
-/** Store list prices used when RevenueCat has not returned a localized price yet. */
+/** Live App Store Connect product IDs (bundle com.samay.hisaab). */
 export const PLANS: PlanDefinition[] = [
   {
     id: 'weekly',
@@ -21,10 +25,10 @@ export const PLANS: PlanDefinition[] = [
     lengthLabel: '1 week',
     cadence: 'week',
     fallbackPrice: '$2.99',
-    trialDays: 7,
-    packageType: 'WEEKLY',
-    packageIds: ['$rc_weekly', 'weekly'],
+    trialDays: null,
+    appTrialDays: null,
     productIds: ['hisaab_weekly'],
+    storeKind: 'subs',
   },
   {
     id: 'monthly',
@@ -32,10 +36,10 @@ export const PLANS: PlanDefinition[] = [
     lengthLabel: '1 month',
     cadence: 'month',
     fallbackPrice: '$5.99',
-    trialDays: 7,
-    packageType: 'MONTHLY',
-    packageIds: ['$rc_monthly', 'monthly'],
+    trialDays: null,
+    appTrialDays: null,
     productIds: ['hisaab_monthly'],
+    storeKind: 'subs',
   },
   {
     id: 'yearly',
@@ -44,9 +48,9 @@ export const PLANS: PlanDefinition[] = [
     cadence: 'year',
     fallbackPrice: '$29.99',
     trialDays: 7,
-    packageType: 'ANNUAL',
-    packageIds: ['$rc_annual', 'yearly', 'annual'],
+    appTrialDays: null,
     productIds: ['hisaab_yearly', 'hisaab_annual'],
+    storeKind: 'subs',
   },
   {
     id: 'lifetime',
@@ -55,11 +59,15 @@ export const PLANS: PlanDefinition[] = [
     cadence: null,
     fallbackPrice: '$39.99',
     trialDays: null,
-    packageType: 'LIFETIME',
-    packageIds: ['$rc_lifetime', 'lifetime'],
+    appTrialDays: LIFETIME_APP_TRIAL_DAYS,
     productIds: ['hisaab_lifetime'],
+    storeKind: 'in-app',
   },
 ];
+
+export const SUBSCRIPTION_PRODUCT_IDS = PLANS.filter((p) => p.storeKind === 'subs').flatMap((p) => p.productIds);
+export const ALL_PREMIUM_PRODUCT_IDS = PLANS.flatMap((p) => p.productIds);
+export const LIFETIME_PRODUCT_IDS = PLANS.find((p) => p.id === 'lifetime')?.productIds ?? ['hisaab_lifetime'];
 
 export type IntroPriceInfo = {
   price: number;
@@ -67,23 +75,24 @@ export type IntroPriceInfo = {
   periodNumberOfUnits: number;
 };
 
-export type StorePackageLike = {
-  identifier: string;
-  packageType: string;
-  product: {
-    identifier: string;
-    priceString: string;
-    introPrice: IntroPriceInfo | null;
-  };
+export type IapStoreProduct = {
+  productId: string;
+  priceString: string;
+  introPrice: IntroPriceInfo | null;
+  raw: unknown;
 };
 
-export type PlanOffer<T extends StorePackageLike = StorePackageLike> = {
+export type PlanOffer<T = IapStoreProduct> = {
   plan: PlanDefinition;
   amount: string;
   priceLabel: string;
   live: boolean;
   trialDays: number | null;
-  storePackage: T | null;
+  trialEligible: boolean;
+  /** Lifetime: 7-day access granted in-app (expo-secure-store), not StoreKit. */
+  usesAppTrial: boolean;
+  storeProduct: T | null;
+  resolvedProductId: string | null;
 };
 
 export type BillingPlatform = 'ios' | 'android' | 'other';
@@ -93,7 +102,6 @@ export function priceLabel(amount: string, plan: PlanDefinition): string {
   return `${amount}/${plan.cadence}`;
 }
 
-/** Day count of a free introductory offer. Paid intros are not a free trial. */
 export function freeTrialDays(intro: IntroPriceInfo | null | undefined): number | null {
   if (!intro || intro.price > 0) return null;
   const units = intro.periodNumberOfUnits;
@@ -101,6 +109,8 @@ export function freeTrialDays(intro: IntroPriceInfo | null | undefined): number 
   const unit = intro.periodUnit.toUpperCase();
   if (unit === 'DAY') return units;
   if (unit === 'WEEK') return units * 7;
+  if (unit === 'MONTH') return units * 30;
+  if (unit === 'YEAR') return units * 365;
   return null;
 }
 
@@ -111,64 +121,61 @@ export function trialDaysFor(plan: PlanDefinition, intro: IntroPriceInfo | null 
   return freeTrialDays(intro) ?? plan.trialDays;
 }
 
-export function matchPackage<T extends StorePackageLike>(packages: T[], plan: PlanDefinition): T | null {
-  const byType = packages.find((pkg) => pkg.packageType === plan.packageType);
-  if (byType) return byType;
-  const packageIds = new Set(plan.packageIds);
-  const byPackage = packages.find((pkg) => packageIds.has(pkg.identifier));
-  if (byPackage) return byPackage;
-  const productIds = new Set(plan.productIds);
-  return packages.find((pkg) => productIds.has(pkg.product.identifier)) ?? null;
+export function matchStoreProduct(products: IapStoreProduct[], plan: PlanDefinition): IapStoreProduct | null {
+  const ids = new Set(plan.productIds);
+  return products.find((p) => ids.has(p.productId)) ?? null;
 }
 
-export function collectPackages<T extends StorePackageLike>(offerings: {
-  current: { availablePackages: readonly T[] } | null;
-  all: { [key: string]: { availablePackages: readonly T[] } };
-}): T[] {
-  const seen = new Set<string>();
-  const out: T[] = [];
-  const push = (pkg: T) => {
-    const key = `${pkg.identifier}::${pkg.product.identifier}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push(pkg);
-  };
-  for (const pkg of offerings.current?.availablePackages ?? []) push(pkg);
-  for (const offering of Object.values(offerings.all)) {
-    for (const pkg of offering.availablePackages) push(pkg);
-  }
-  return out;
-}
-
-export function buildOffers<T extends StorePackageLike>(packages: T[]): PlanOffer<T>[] {
+export function buildOffers(
+  products: IapStoreProduct[],
+  opts?: { introEligible?: boolean; lifetimeAppTrialAvailable?: boolean },
+): PlanOffer[] {
+  const introEligible = opts?.introEligible ?? true;
+  const lifetimeAppTrialAvailable = opts?.lifetimeAppTrialAvailable ?? false;
   return PLANS.map((plan) => {
-    const storePackage = matchPackage(packages, plan);
-    const liveAmount = storePackage?.product.priceString?.trim() ?? '';
+    const storeProduct = matchStoreProduct(products, plan);
+    const liveAmount = storeProduct?.priceString?.trim() ?? '';
     const amount = liveAmount || plan.fallbackPrice;
+    const trialFromStore = trialDaysFor(plan, storeProduct?.introPrice ?? null);
+    const usesAppTrial = plan.id === 'lifetime' && lifetimeAppTrialAvailable;
+    const trialEligible = plan.id === 'yearly' && introEligible;
+    let trialDays: number | null = null;
+    if (usesAppTrial && plan.appTrialDays != null) trialDays = plan.appTrialDays;
+    else if (plan.id === 'yearly' && trialEligible) trialDays = trialFromStore ?? plan.trialDays;
     return {
       plan,
       amount,
       priceLabel: priceLabel(amount, plan),
       live: liveAmount.length > 0,
-      trialDays: trialDaysFor(plan, storePackage?.product.introPrice),
-      storePackage,
+      trialDays,
+      trialEligible: trialEligible || usesAppTrial,
+      usesAppTrial,
+      storeProduct,
+      resolvedProductId: storeProduct?.productId ?? plan.productIds[0] ?? null,
     };
   });
 }
 
-export function planDetail(offer: Pick<PlanOffer, 'priceLabel' | 'trialDays' | 'plan'>): string {
+export function planDetail(offer: Pick<PlanOffer, 'priceLabel' | 'trialDays' | 'plan' | 'usesAppTrial'>): string {
+  if (offer.usesAppTrial && offer.trialDays != null) {
+    return `${offer.trialDays} days free, then ${offer.priceLabel}. One-time purchase. Does not renew.`;
+  }
   if (offer.plan.cadence == null) return 'One-time purchase. Does not renew.';
   if (offer.trialDays == null) return `Renews automatically at ${offer.priceLabel} until you cancel.`;
   return `${offer.trialDays}-day free trial, then ${offer.priceLabel}. Auto-renews until you cancel.`;
 }
 
-export function purchaseCta(offer: Pick<PlanOffer, 'plan' | 'trialDays'>): string {
+export function purchaseCta(offer: Pick<PlanOffer, 'plan' | 'trialDays' | 'usesAppTrial'>): string {
+  if (offer.usesAppTrial && offer.trialDays != null) return `Start ${offer.trialDays}-day free trial`;
   if (offer.plan.id === 'lifetime') return 'Buy Lifetime';
   if (offer.trialDays == null) return `Subscribe ${offer.plan.title}`;
   return `Start ${offer.trialDays}-day free trial`;
 }
 
-export function purchaseCaption(offer: Pick<PlanOffer, 'plan' | 'priceLabel' | 'trialDays'>): string {
+export function purchaseCaption(offer: Pick<PlanOffer, 'plan' | 'priceLabel' | 'trialDays' | 'usesAppTrial'>): string {
+  if (offer.usesAppTrial && offer.trialDays != null) {
+    return `${offer.trialDays} days free, then ${offer.priceLabel}. Does not renew.`;
+  }
   if (offer.plan.id === 'lifetime') return `${offer.priceLabel}. Does not renew.`;
   if (offer.trialDays == null) return `${offer.priceLabel}. Cancel anytime.`;
   return `Then ${offer.priceLabel}. Cancel anytime before the trial ends.`;
@@ -181,5 +188,5 @@ export function subscriptionDisclosure(platform: BillingPlatform): string {
     : platform === 'android'
       ? 'Google Play > Payments and subscriptions'
       : 'your store account subscription settings';
-  return `Weekly, monthly, and yearly Hisaab Premium plans include a 7-day free trial. After the trial, the plan you select renews automatically at the price shown for that plan (per week, month, or year) until you cancel. Payment is charged to ${account} when the trial ends, and again at the start of each renewal. Cancel anytime in ${manage} at least 24 hours before the trial or the current period ends, or the plan renews and you are charged. Any unused part of a free trial is forfeited if you purchase a subscription. Lifetime is a one-time purchase at the price shown. It has no free trial and it does not renew.`;
+  return `The yearly plan includes a 7-day free trial through Apple when you are eligible. Weekly and monthly plans renew at the shown price with no free trial. The lifetime plan offers a one-time 7-day free access period in the app before you pay; after that, you purchase lifetime access through Apple. Subscription payment is charged to ${account} at purchase or when a trial ends, and renews until canceled in ${manage} at least 24 hours before the period ends. Lifetime is charged once and does not renew.`;
 }

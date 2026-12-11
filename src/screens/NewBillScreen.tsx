@@ -118,6 +118,8 @@ export default function NewBillScreen({ navigation, route }: any) {
       if (!pid) pid = (await findPartyExact(partyName))?.id;
       if (!pid) pid = await saveParty({ name: partyName.trim(), kind: 'customer', gstin: '', phone: newPhone.trim(), email: newEmail.trim(), state_code: newState.trim(), gst_registered: newHasGst ? 1 : 0, gst_percent: newHasGst ? parseFloat(newPct) || 0 : 0 });
       const id = await createInvoice({ partyId: pid, lines: full });
+      const { recordKeyAction } = await import('../lib/paywallSchedule');
+      void recordKeyAction();
       navigation.replace('Share', { id });
     } catch (e: any) {
       Alert.alert('Could not save', String(e?.message || e));

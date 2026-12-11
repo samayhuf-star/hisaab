@@ -1,11 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { PurchasesPackage } from 'react-native-purchases';
 import { Btn, C, F } from '../ui';
 import { PRIVACY_URL, TERMS_URL } from '../lib/legal';
 import { buildOffers, PlanId, PlanOffer, planDetail, purchaseCaption, purchaseCta, subscriptionDisclosure } from '../lib/plans';
-import { FREE_BILLS_PER_MONTH, isConfigured, loadPlanOffers, purchaseErrorMessage, purchasePlan, purchaseWasCancelled, restore } from '../premium';
+import {
+  FREE_BILLS_PER_MONTH,
+  isConfigured,
+  loadPlanOffers,
+  purchaseErrorMessage,
+  purchasePlan,
+  purchaseWasCancelled,
+  restore,
+} from '../premium';
+import { logPaywallView, logPurchaseAttempt, logPurchaseFail, type PaywallContext } from '../analytics';
 
 const H = 'Fraunces_700Bold';
 
@@ -15,44 +23,87 @@ function billingPlatform(): 'ios' | 'android' | 'other' {
   return 'other';
 }
 
-export default function PaywallScreen({ onClose, onUnlocked }: { onClose: () => void; onUnlocked: () => void }) {
+export default function PaywallScreen({
+  paywallContext,
+  onClose,
+  onUnlocked,
+}: {
+  paywallContext: PaywallContext;
+  onClose: () => void;
+  onUnlocked: () => void;
+}) {
   const insets = useSafeAreaInsets();
-  const [offers, setOffers] = useState<PlanOffer<PurchasesPackage>[]>(() => buildOffers<PurchasesPackage>([]));
-  const [selected, setSelected] = useState<PlanId>('yearly');
-  const [ready, setReady] = useState(!isConfigured());
+  const [offers, setOffers] = useState<PlanOffer[]>(() => buildOffers([]));
+  const [selected, setSelected] = useState<PlanId>(paywallContext.initialPlanId ?? 'yearly');
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [storeBanner, setStoreBanner] = useState('');
   const [busy, setBusy] = useState(false);
   const offer = offers.find((item) => item.plan.id === selected) ?? offers[0];
+  const hasLiveProducts = offers.some((o) => o.live);
+
+  const refresh = useCallback(async () => {
+    if (Platform.OS !== 'ios' && Platform.OS !== 'android') {
+      setOffers(buildOffers([]));
+      setLoadState('error');
+      setStoreBanner('In-app purchases are not available on this platform.');
+      return;
+    }
+    setLoadState('loading');
+    setStoreBanner('');
+    try {
+      const next = await loadPlanOffers();
+      setOffers(next);
+      setLoadState('ready');
+      if (!next.some((o) => o.live)) {
+        setStoreBanner('Could not reach the App Store. Prices shown are estimates — try again before you buy.');
+      }
+    } catch (e) {
+      setOffers(buildOffers([]));
+      setLoadState('ready');
+      setStoreBanner(e instanceof Error ? e.message : 'Could not load products from the App Store.');
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    loadPlanOffers()
-      .then((next) => { if (active) setOffers(next); })
-      .finally(() => { if (active) setReady(true); });
-    return () => { active = false; };
-  }, []);
+    let cancelled = false;
+    void logPaywallView(paywallContext);
+    void (async () => {
+      if (cancelled) return;
+      await refresh();
+    })();
+    return () => { cancelled = true; };
+  }, [paywallContext, refresh]);
 
   function openLink(url: string) {
     Linking.openURL(url).catch(() => Alert.alert('Link unavailable', 'Could not open that page.'));
   }
 
   async function buy() {
-    if (!offer || busy) return;
+    if (!offer || busy || loadState !== 'ready') return;
     if (!isConfigured()) {
       Alert.alert('Purchases unavailable', 'Purchases are not available in this build.');
       return;
     }
-    const pkg = offer.storePackage;
-    if (!pkg) {
-      Alert.alert('Plan unavailable', 'This plan is not available to purchase yet. Try another plan, or restore a previous purchase.');
+    if (!offer.storeProduct && !offer.usesAppTrial) {
+      Alert.alert('Plan unavailable', 'Connect to the App Store to load this plan, then try again.');
       return;
     }
+    const productId = offer.resolvedProductId ?? offer.plan.productIds[0];
+    if (!productId) return;
     setBusy(true);
+    await logPurchaseAttempt(productId);
     try {
-      const unlocked = await purchasePlan(pkg);
+      const unlocked = await purchasePlan(offer);
       if (unlocked) onUnlocked();
-      else Alert.alert('Premium not active', 'The purchase finished, but Premium is not active yet. Try Restore Purchases.');
+      else {
+        await logPurchaseFail(productId, 'not_active');
+        Alert.alert('Premium not active', 'The purchase finished, but Premium is not active yet. Try Restore Purchases.');
+      }
     } catch (error) {
-      if (!purchaseWasCancelled(error)) Alert.alert('Could not purchase', purchaseErrorMessage(error));
+      if (!purchaseWasCancelled(error)) {
+        await logPurchaseFail(productId, purchaseErrorMessage(error));
+        Alert.alert('Could not purchase', purchaseErrorMessage(error));
+      }
     } finally {
       setBusy(false);
     }
@@ -87,7 +138,22 @@ export default function PaywallScreen({ onClose, onUnlocked }: { onClose: () => 
         <Text style={{ fontFamily: F.reg, fontSize: 16, color: C.muted, lineHeight: 23 }}>
           Unlimited bills. The free plan includes {FREE_BILLS_PER_MONTH} bills a month. Parties, items, reports, and backups stay included.
         </Text>
-        {offers.map((item) => {
+
+        {loadState === 'loading' && (
+          <View style={{ paddingVertical: 24, alignItems: 'center', gap: 8 }}>
+            <ActivityIndicator color={C.green} />
+            <Text style={{ fontFamily: F.reg, fontSize: 14, color: C.muted }}>Loading plans from the App Store…</Text>
+          </View>
+        )}
+
+        {loadState === 'ready' && !!storeBanner && (
+          <View style={{ borderRadius: 16, borderWidth: 1, borderColor: C.border, backgroundColor: C.card, padding: 16, gap: 10 }}>
+            <Text style={{ fontFamily: F.reg, fontSize: 14, color: C.muted, lineHeight: 20 }}>{storeBanner}</Text>
+            {!hasLiveProducts && <Btn label="Try again" onPress={() => { void refresh(); }} disabled={busy} />}
+          </View>
+        )}
+
+        {loadState === 'ready' && offers.map((item) => {
           const on = item.plan.id === offer?.plan.id;
           return (
             <Pressable
@@ -104,20 +170,26 @@ export default function PaywallScreen({ onClose, onUnlocked }: { onClose: () => 
               </View>
               <Text style={{ fontFamily: F.semi, fontSize: 13, color: C.greenDark }}>
                 {item.plan.cadence ? 'Auto-renewable subscription' : 'One-time purchase'} · {item.plan.lengthLabel}
+                {!item.live ? ' · estimate' : ''}
               </Text>
               <Text style={{ fontFamily: F.reg, fontSize: 14, color: C.ink, lineHeight: 20 }}>{planDetail(item)}</Text>
             </Pressable>
           );
         })}
-        {offer && (
+
+        {loadState === 'ready' && offer && (
           <>
-            <Btn label={busy ? 'Please wait…' : purchaseCta(offer)} onPress={buy} disabled={!ready || busy} />
+            <Btn
+              label={busy ? 'Please wait…' : purchaseCta(offer)}
+              onPress={buy}
+              disabled={busy || (!offer.storeProduct && !offer.usesAppTrial)}
+            />
             <Text style={{ fontFamily: F.semi, fontSize: 13, color: C.ink, textAlign: 'center' }}>{purchaseCaption(offer)}</Text>
           </>
         )}
-        {!ready && <ActivityIndicator color={C.green} />}
+
         <Text style={{ fontFamily: F.reg, fontSize: 13, color: C.ink, lineHeight: 19 }}>{subscriptionDisclosure(billingPlatform())}</Text>
-        <Btn kind="ghost" label="Restore Purchases" onPress={onRestore} disabled={busy} />
+        <Btn kind="ghost" label="Restore Purchases" onPress={onRestore} disabled={busy || loadState === 'loading'} />
         <View style={{ flexDirection: 'row', gap: 16, justifyContent: 'center' }}>
           <Pressable accessibilityRole="link" hitSlop={8} onPress={() => openLink(TERMS_URL)} style={{ minHeight: 44, justifyContent: 'center' }}>
             <Text style={{ fontFamily: F.semi, fontSize: 14, color: C.green }}>Terms of Use</Text>

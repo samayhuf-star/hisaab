@@ -1,0 +1,113 @@
+{
+  "identifier": "HisaabPremium",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "39.99",
+      "familyShareable": false,
+      "internalID": "HISAAB_LIFETIME",
+      "localizations": [
+        {
+          "description": "Unlimited bills, one-time purchase",
+          "displayName": "Hisaab Premium Lifetime",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "hisaab_lifetime",
+      "referenceName": "Lifetime",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_storeKitErrors": [],
+    "_timeRate": 0
+  },
+  "subscriptionGroups": [
+    {
+      "id": "HISAAB_PREMIUM_GROUP",
+      "localizations": [
+        {
+          "displayName": "Hisaab Premium",
+          "locale": "en_US"
+        }
+      ],
+      "name": "Hisaab Premium",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "2.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "HISAAB_WEEKLY",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Weekly unlimited bills",
+              "displayName": "Hisaab Premium Weekly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "hisaab_weekly",
+          "recurringSubscriptionPeriod": "P1W",
+          "referenceName": "Weekly",
+          "subscriptionGroupID": "HISAAB_PREMIUM_GROUP",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "5.99",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "HISAAB_MONTHLY",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Monthly unlimited bills",
+              "displayName": "Hisaab Premium Monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "hisaab_monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Monthly",
+          "subscriptionGroupID": "HISAAB_PREMIUM_GROUP",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "29.99",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "HISAAB_YEARLY",
+          "introductoryOffer": {
+            "internalID": "HISAAB_YEARLY_TRIAL",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W",
+            "numberOfPeriods": 1,
+            "displayPrice": "0.00"
+          },
+          "localizations": [
+            {
+              "description": "Yearly unlimited bills",
+              "displayName": "Hisaab Premium Yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "hisaab_yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Yearly",
+          "subscriptionGroupID": "HISAAB_PREMIUM_GROUP",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}
