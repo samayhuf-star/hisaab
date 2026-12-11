@@ -11,12 +11,13 @@ import {
   requestPurchase,
   restorePurchases,
   deepLinkToSubscriptions,
+  currentEntitlementIOS,
+  isEligibleForIntroOfferIOS,
   type Product,
   type ProductSubscription,
   type Purchase,
   type PurchaseError,
 } from 'expo-iap';
-import { currentEntitlementIOS, isEligibleForIntroOfferIOS } from 'expo-iap';
 import {
   buildOffers,
   IapStoreProduct,
@@ -25,8 +26,16 @@ import {
   SUBSCRIPTION_PRODUCT_IDS,
   ALL_PREMIUM_PRODUCT_IDS,
 } from './lib/plans';
+import {
+  canStartLifetimeAppTrial,
+  isLifetimeAppTrialActiveNow,
+  isLifetimeAppTrialExpired,
+  startLifetimeAppTrial,
+} from './lib/lifetimeTrial';
 import { presentPaywall } from './paywallBridge';
 import { logPurchaseFail, logPurchaseSuccess, logTrialStart } from './analytics';
+import { markAutomaticPaywallShownThisSession, tryConsumeAutomaticPaywallSlot } from './lib/paywallSession';
+import type { PaywallContext } from './analytics';
 
 export const FREE_BILLS_PER_MONTH = 50;
 
@@ -115,7 +124,7 @@ async function introOfferEligible(): Promise<boolean> {
   }
 }
 
-export async function hasPremium(): Promise<boolean> {
+export async function hasStorePremium(): Promise<boolean> {
   if (!(await ensureConnected())) return false;
   try {
     if (Platform.OS === 'ios') {
@@ -132,9 +141,20 @@ export async function hasPremium(): Promise<boolean> {
   }
 }
 
+export async function hasPremium(): Promise<boolean> {
+  if (await isLifetimeAppTrialActiveNow()) return true;
+  return hasStorePremium();
+}
+
+export async function shouldPreselectLifetimeOnPaywall(): Promise<boolean> {
+  if (await hasStorePremium()) return false;
+  return isLifetimeAppTrialExpired();
+}
+
 export async function loadPlanOffers(): Promise<PlanOffer[]> {
+  const lifetimeAppTrialAvailable = await canStartLifetimeAppTrial();
   if (!(await ensureConnected())) {
-    throw new Error('Store not available');
+    return buildOffers([], { lifetimeAppTrialAvailable });
   }
   const subSkus = PLANS_SUB_SKUS();
   const inAppSkus = PLANS_INAPP_SKUS();
@@ -149,10 +169,10 @@ export async function loadPlanOffers(): Promise<PlanOffer[]> {
       const items = (await fetchProducts({ skus: inAppSkus, type: 'in-app' })) ?? [];
       products.push(...items.map((p) => mapProduct(p)));
     }
-  } catch (e) {
-    throw e instanceof Error ? e : new Error('Could not load products');
+  } catch {
+    return buildOffers([], { introEligible, lifetimeAppTrialAvailable });
   }
-  return buildOffers(products, { introEligible });
+  return buildOffers(products, { introEligible, lifetimeAppTrialAvailable });
 }
 
 function PLANS_SUB_SKUS(): string[] {
@@ -180,9 +200,16 @@ export function purchaseErrorMessage(error: unknown): string {
 export async function purchasePlan(offer: PlanOffer): Promise<boolean> {
   const productId = offer.resolvedProductId ?? offer.plan.productIds[0];
   if (!productId) throw new Error('No product id for plan');
+
+  if (offer.usesAppTrial) {
+    await startLifetimeAppTrial();
+    await logTrialStart(productId);
+    return await isLifetimeAppTrialActiveNow();
+  }
+
   if (!(await ensureConnected())) throw new Error('Store not available');
 
-  if (offer.trialDays != null && offer.trialEligible) {
+  if (offer.trialDays != null && offer.trialEligible && offer.plan.id === 'yearly') {
     await logTrialStart(productId);
   }
 
@@ -200,12 +227,13 @@ export async function purchasePlan(offer: PlanOffer): Promise<boolean> {
   return premium;
 }
 
-/** Shows the paywall when the free limit is hit. Returns true if the user may continue. */
 export async function ensureCanBill(billsThisMonth: number): Promise<boolean> {
   if (billsThisMonth < FREE_BILLS_PER_MONTH) return true;
-  if (!(await ensureConnected())) return true;
   if (await hasPremium()) return true;
-  if (await presentPaywall({ placement: 'bill_limit' })) return true;
+  if (!tryConsumeAutomaticPaywallSlot()) return false;
+  const ctx: PaywallContext = { placement: 'usage' };
+  if (await shouldPreselectLifetimeOnPaywall()) ctx.initialPlanId = 'lifetime';
+  await presentPaywall(ctx);
   return hasPremium();
 }
 
@@ -239,4 +267,13 @@ export async function restore(): Promise<boolean | null> {
   } catch {
     return null;
   }
+}
+
+/** After first paywall following onboarding. */
+export async function showPostOnboardingPaywall(): Promise<void> {
+  if (await hasPremium()) return;
+  markAutomaticPaywallShownThisSession();
+  const ctx: PaywallContext = { placement: 'post_onboarding' };
+  if (await shouldPreselectLifetimeOnPaywall()) ctx.initialPlanId = 'lifetime';
+  await presentPaywall(ctx);
 }

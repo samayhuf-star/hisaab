@@ -1,9 +1,12 @@
 import Constants from 'expo-constants';
 import type { Analytics } from '@react-native-firebase/analytics';
+import type { PlanId } from './lib/plans';
+
+export type PaywallPlacement = 'post_onboarding' | 'daily' | 'usage' | 'settings';
 
 export type PaywallContext = {
-  placement: 'onboarding' | 'post_onboarding' | 'settings' | 'bill_limit' | 'other';
-  screenIndex?: number;
+  placement: PaywallPlacement;
+  initialPlanId?: PlanId;
 };
 
 let analytics: Analytics | null | undefined;
@@ -40,10 +43,7 @@ export async function logOnboardingComplete(): Promise<void> {
 }
 
 export async function logPaywallView(ctx: PaywallContext): Promise<void> {
-  await log('paywall_view', {
-    placement: ctx.placement,
-    ...(ctx.screenIndex !== undefined ? { screen_index: String(ctx.screenIndex) } : {}),
-  });
+  await log('paywall_view', { placement: ctx.placement });
 }
 
 export async function logTrialStart(productId: string): Promise<void> {

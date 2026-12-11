@@ -34,7 +34,7 @@ export default function PaywallScreen({
 }) {
   const insets = useSafeAreaInsets();
   const [offers, setOffers] = useState<PlanOffer[]>(() => buildOffers([]));
-  const [selected, setSelected] = useState<PlanId>('yearly');
+  const [selected, setSelected] = useState<PlanId>(paywallContext.initialPlanId ?? 'yearly');
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [storeBanner, setStoreBanner] = useState('');
   const [busy, setBusy] = useState(false);
@@ -84,7 +84,7 @@ export default function PaywallScreen({
       Alert.alert('Purchases unavailable', 'Purchases are not available in this build.');
       return;
     }
-    if (!offer.storeProduct) {
+    if (!offer.storeProduct && !offer.usesAppTrial) {
       Alert.alert('Plan unavailable', 'Connect to the App Store to load this plan, then try again.');
       return;
     }
@@ -182,7 +182,7 @@ export default function PaywallScreen({
             <Btn
               label={busy ? 'Please wait…' : purchaseCta(offer)}
               onPress={buy}
-              disabled={busy || !offer.storeProduct}
+              disabled={busy || (!offer.storeProduct && !offer.usesAppTrial)}
             />
             <Text style={{ fontFamily: F.semi, fontSize: 13, color: C.ink, textAlign: 'center' }}>{purchaseCaption(offer)}</Text>
           </>

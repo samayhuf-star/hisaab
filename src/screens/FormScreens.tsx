@@ -35,6 +35,8 @@ export function AddPartyScreen({ navigation, route }: any) {
       name: name.trim(), kind, phone: phone.trim(), email: e, gstin: hasGst ? g : '', state_code: hasGst && g ? g.slice(0, 2) : '',
       gst_registered: hasGst ? 1 : 0, gst_percent: hasGst ? rate : 0,
     });
+    const { recordKeyAction } = await import('../lib/paywallSchedule');
+    void recordKeyAction();
     navigation.goBack();
   }
   return (
@@ -78,6 +80,8 @@ export function AddItemScreen({ navigation }: any) {
     const r = Math.round((parseFloat(rate) || 0) * 100);
     if (!name.trim() || r <= 0) return Alert.alert('Name and rate needed');
     await saveItem({ name: name.trim(), hsn: hsn.trim(), rate_paise: r, gst_percent: parseFloat(gst) || 0, unit: 'pcs', stock: parseFloat(stock) || 0, barcode: barcode.trim() });
+    const { recordKeyAction } = await import('../lib/paywallSchedule');
+    void recordKeyAction();
     navigation.goBack();
   }
   return (
@@ -174,7 +178,7 @@ export function SettingsScreen({ navigation }: any) {
       <Field label="Add another business" value={newFirm} onChangeText={setNewFirm} placeholder="Business name" />
       <Btn kind="ghost" label="Add business" onPress={createFirm} />
       <Card><Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted }}>All your businesses share the free 50 bills a month.</Text></Card>
-      <Btn kind="ghost" label="Hisaab Premium" onPress={openPaywall} />
+      <Btn kind="ghost" label="Upgrade / Go Pro" onPress={openPaywall} />
       <Btn kind="ghost" label="Manage subscription" onPress={openCustomerCenter} />
       <Btn kind="ghost" label="Restore purchases" onPress={async () => { const r = await restore(); Alert.alert(r ? 'Premium restored' : 'Nothing to restore'); }} />
       <Card>

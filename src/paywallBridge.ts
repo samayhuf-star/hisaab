@@ -9,7 +9,7 @@ export function setPaywallPresenter(next: Presenter | null) {
 }
 
 /** Opens the in-app paywall. Resolves true when Premium is unlocked. */
-export function presentPaywall(ctx: PaywallContext = { placement: 'other' }): Promise<boolean> {
+export function presentPaywall(ctx: PaywallContext = { placement: 'settings' }): Promise<boolean> {
   if (!presenter) return Promise.resolve(false);
   return presenter(ctx);
 }

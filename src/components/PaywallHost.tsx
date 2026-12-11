@@ -7,7 +7,7 @@ import type { PaywallContext } from '../analytics';
 
 export default function PaywallHost({ children }: { children: React.ReactNode }) {
   const [visible, setVisible] = useState(false);
-  const [paywallContext, setPaywallContext] = useState<PaywallContext>({ placement: 'other' });
+  const [paywallContext, setPaywallContext] = useState<PaywallContext>({ placement: 'settings' });
   const pending = useRef<((ok: boolean) => void)[]>([]);
   const finished = useRef(false);
 
@@ -45,6 +45,7 @@ export default function PaywallHost({ children }: { children: React.ReactNode })
         {visible ? (
           <SafeAreaProvider>
             <PaywallScreen
+              key={`${paywallContext.placement}-${paywallContext.initialPlanId ?? 'yearly'}`}
               paywallContext={paywallContext}
               onClose={() => finish(false)}
               onUnlocked={() => finish(true)}

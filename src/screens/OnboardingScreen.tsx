@@ -5,13 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F, Btn, Field } from '../ui';
 import { finishOnboarding, renameFirm, activeFirm, setSetting } from '../db';
 import { isValidGstin } from '../lib/gst';
-import { hasPremium } from '../premium';
-import { presentPaywall } from '../paywallBridge';
 
 const H = 'Fraunces_700Bold';
 const TYPES = ['Shop or retail', 'Wholesale', 'Services', 'Manufacturing', 'Food and drink', 'Something else'];
 
-export const ONBOARDING_PAGE_COUNT = 9;
+export const ONBOARDING_PAGE_COUNT = 10;
 
 type StoryPage = { kind: 'story'; title: string; body: string; hero: number };
 type TypePage = { kind: 'type' };
@@ -52,12 +50,18 @@ const PAGES: OnboardingPage[] = [
   {
     kind: 'story',
     hero: 2,
+    title: 'Scan barcodes',
+    body: 'Add items faster by scanning barcodes at the counter. Rates and HSN fill in from your catalog.',
+  },
+  {
+    kind: 'story',
+    hero: 0,
     title: 'Reports you can trust',
     body: 'See sales, purchases, and dues for the month. Built for the way small businesses actually work.',
   },
   {
     kind: 'story',
-    hero: 0,
+    hero: 1,
     title: '50 bills free every month',
     body: 'Core features stay free. Premium unlocks unlimited bills — weekly, monthly, yearly, or lifetime.',
   },
@@ -81,11 +85,6 @@ function Hero({ kind }: { kind: number }) {
   );
 }
 
-async function showStepPaywall(screenIndex: number) {
-  if (await hasPremium()) return;
-  await presentPaywall({ placement: 'onboarding', screenIndex });
-}
-
 export default function OnboardingScreen({ onDone }: { onDone: () => void }) {
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState(0);
@@ -96,11 +95,6 @@ export default function OnboardingScreen({ onDone }: { onDone: () => void }) {
   const [err, setErr] = useState('');
 
   const pad = { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 };
-
-  async function leaveStep(nextStep: number) {
-    await showStepPaywall(step);
-    setStep(nextStep);
-  }
 
   async function finish() {
     const g = gstin.trim().toUpperCase();
@@ -114,23 +108,19 @@ export default function OnboardingScreen({ onDone }: { onDone: () => void }) {
     const f = await activeFirm();
     await renameFirm(f.id, name.trim());
     await finishOnboarding();
-    await showStepPaywall(step);
-    if (!(await hasPremium())) {
-      await presentPaywall({ placement: 'post_onboarding' });
-    }
     onDone();
   }
 
   const page = PAGES[step];
 
   if (page.kind === 'story') {
-    const isLastStory = step === 6;
+    const isLastStory = step === 7;
     return (
       <View style={{ flex: 1, backgroundColor: C.bg, paddingHorizontal: 24, ...pad }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44 }}>
           <Text style={{ fontFamily: F.semi, fontSize: 13, color: C.muted }}>{step + 1} of {ONBOARDING_PAGE_COUNT}</Text>
-          {step < 6 && (
-            <Pressable accessibilityRole="button" onPress={() => { void leaveStep(7); }} style={{ minHeight: 44, justifyContent: 'center' }}>
+          {step < 7 && (
+            <Pressable accessibilityRole="button" onPress={() => setStep(8)} style={{ minHeight: 44, justifyContent: 'center' }}>
               <Text style={{ fontFamily: F.semi, color: C.muted }}>Skip</Text>
             </Pressable>
           )}
@@ -145,7 +135,7 @@ export default function OnboardingScreen({ onDone }: { onDone: () => void }) {
             <View key={i} style={{ width: i === step ? 22 : 7, height: 7, borderRadius: 4, backgroundColor: i === step ? C.green : C.border }} />
           ))}
         </View>
-        <Btn label={isLastStory ? 'Continue' : 'Next'} onPress={() => { void leaveStep(step + 1); }} />
+        <Btn label={isLastStory ? 'Continue' : 'Next'} onPress={() => setStep(step + 1)} />
       </View>
     );
   }
@@ -169,7 +159,7 @@ export default function OnboardingScreen({ onDone }: { onDone: () => void }) {
             </Pressable>
           ))}
         </View>
-        <Btn label="Continue" onPress={() => { void leaveStep(step + 1); }} />
+        <Btn label="Continue" onPress={() => setStep(step + 1)} />
       </View>
     );
   }

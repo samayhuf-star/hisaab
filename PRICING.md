@@ -44,6 +44,6 @@ Hisaab Premium is four plans in App Store Connect. Weekly and monthly auto-renew
 | Weekly | $2.99/week | none | `hisaab_weekly` |
 | Monthly | $5.99/month | none | `hisaab_monthly` |
 | Yearly | $29.99/year | 7 days | `hisaab_yearly` / `hisaab_annual` |
-| Lifetime | $39.99 one-time | none | `hisaab_lifetime` |
+| Lifetime | $39.99 one-time | 7-day **in-app** trial (then one-time IAP) | `hisaab_lifetime` |
 
-Non-Pro users see the paywall during onboarding (after each screen), after onboarding, from Settings, and at the free bill limit. Payments are handled by Apple; no third-party subscription SDK.
+Lifetime’s trial is granted in the app (`expo-secure-store` / Keychain), not via StoreKit intro offers. After onboarding, the paywall returns once per calendar day or every 5 key actions (configurable), at most once per session. Settings **Upgrade / Go Pro** always opens the same StoreKit 2 paywall. Payments use Apple IAP only; no RevenueCat.

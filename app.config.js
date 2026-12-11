@@ -5,7 +5,7 @@ const appJson = require('./app.json');
 const googleServicesPlist = './GoogleService-Info.plist';
 const hasFirebasePlist = fs.existsSync(path.join(__dirname, googleServicesPlist));
 
-const plugins = [...appJson.expo.plugins, 'expo-iap'];
+const plugins = [...appJson.expo.plugins, 'expo-iap', 'expo-secure-store'];
 if (hasFirebasePlist) {
   plugins.push('@react-native-firebase/app', '@react-native-firebase/analytics');
 }
@@ -16,7 +16,7 @@ module.exports = {
     ...appJson.expo,
     ios: {
       ...appJson.expo.ios,
-      buildNumber: '3',
+      buildNumber: '4',
       ...(hasFirebasePlist ? { googleServicesFile: googleServicesPlist } : {}),
     },
     plugins,
