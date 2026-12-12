@@ -3,6 +3,8 @@ import { Modal, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import PaywallScreen from '../screens/PaywallScreen';
 import { setPaywallPresenter } from '../paywallBridge';
+import { logPaywallShown } from '../analytics';
+import { markPaywallOrPurchasePrompt } from '../ads/adSession';
 
 export default function PaywallHost({ children }: { children: React.ReactNode }) {
   const [visible, setVisible] = useState(false);
@@ -17,8 +19,10 @@ export default function PaywallHost({ children }: { children: React.ReactNode })
     waiters.forEach((resolve) => resolve(ok));
   }, []);
 
-  const present = useCallback(() => {
+  const present = useCallback((source = 'unknown') => {
     finished.current = false;
+    markPaywallOrPurchasePrompt();
+    void logPaywallShown(source);
     setVisible(true);
     return new Promise<boolean>((resolve) => {
       pending.current.push(resolve);

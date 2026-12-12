@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F, Btn, Card, useLive } from '../ui';
 import { listItems } from '../db';
 import { formatRupees } from '../lib/format';
+import NativeAdRow from '../components/ads/NativeAdRow';
 
 export default function ItemsScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
@@ -12,6 +13,7 @@ export default function ItemsScreen({ navigation }: any) {
     <ScrollView style={{ flex: 1, backgroundColor: C.bg }} contentContainerStyle={{ padding: 20, paddingTop: insets.top + 12, gap: 12 }}>
       <Text style={{ fontFamily: F.bold, fontSize: 22, color: C.ink }}>Items</Text>
       {items.length === 0 && <Text style={{ fontFamily: F.reg, fontSize: 13, color: C.muted }}>No items yet. Items you bill are matched by name, so Hinglish bills fill rates automatically.</Text>}
+      {items.length > 0 && <NativeAdRow />}
       {items.map((i) => (
         <Card key={i.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
           <View style={{ flex: 1 }}>

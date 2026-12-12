@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Hisaab",
+    "name": "Bahi Khaata",
     "slug": "hisaab",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -27,7 +27,7 @@
         "aps-environment": "production"
       },
       "privacyManifests": {
-        "NSPrivacyTracking": false,
+        "NSPrivacyTracking": true,
         "NSPrivacyCollectedDataTypes": [],
         "NSPrivacyAccessedAPITypes": [
           {
