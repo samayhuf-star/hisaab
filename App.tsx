@@ -26,6 +26,9 @@ import ItemsScreen from './src/screens/ItemsScreen';
 import ReportsScreen from './src/screens/ReportsScreen';
 import BackupScreen from './src/screens/BackupScreen';
 import { AddItemScreen, AddPartyScreen, PaymentScreen, SettingsScreen } from './src/screens/FormScreens';
+import { initAds, tryShowAppOpenAd } from './src/ads/initAds';
+import { setOnboardingAdsBlocked } from './src/ads/adSession';
+import AdBanner from './src/components/ads/AdBanner';
 
 initPurchases();
 initOneSignal();
@@ -39,13 +42,16 @@ function Tabs() {
     <Tab.Screen name={name} component={comp} options={{ tabBarLabel: label, tabBarIcon: ({ color }) => <Icon name={icon} color={color} /> }} />
   );
   return (
-    <Tab.Navigator screenOptions={{ headerShown: false, tabBarActiveTintColor: C.green, tabBarInactiveTintColor: C.muted, tabBarLabelStyle: { fontFamily: F.semi, fontSize: 11 } }}>
-      {tab('Home', HomeScreen, 'home', 'Home')}
-      {tab('Parties', PartiesScreen, 'parties', 'Parties')}
-      {tab('Items', ItemsScreen, 'items', 'Items')}
-      {tab('Reports', ReportsScreen, 'reports', 'Reports')}
-      {tab('Backup', BackupScreen, 'backup', 'Backup')}
-    </Tab.Navigator>
+    <View style={{ flex: 1 }}>
+      <Tab.Navigator screenOptions={{ headerShown: false, tabBarActiveTintColor: C.green, tabBarInactiveTintColor: C.muted, tabBarLabelStyle: { fontFamily: F.semi, fontSize: 11 } }}>
+        {tab('Home', HomeScreen, 'home', 'Home')}
+        {tab('Parties', PartiesScreen, 'parties', 'Parties')}
+        {tab('Items', ItemsScreen, 'items', 'Items')}
+        {tab('Reports', ReportsScreen, 'reports', 'Reports')}
+        {tab('Backup', BackupScreen, 'backup', 'Backup')}
+      </Tab.Navigator>
+      <AdBanner />
+    </View>
   );
 }
 
@@ -56,19 +62,28 @@ export default function App() {
   useEffect(() => {
     if (!ok) return;
     let active = true;
+    void initAds();
     (async () => {
       try {
         const done = await isOnboarded();
         if (!active) return;
-        if (!done) { setOnb(false); return; }
+        if (!done) {
+          setOnboardingAdsBlocked(true);
+          setOnb(false);
+          return;
+        }
+        setOnboardingAdsBlocked(false);
         if ((await introPaywallPending()) && !(await hasPremium())) {
           if (!active) return;
-          await presentPaywall();
+          await presentPaywall('onboarding_resume');
           if (!active) return;
         }
         if (!active) return;
         if (await introPaywallPending()) await clearIntroPaywall();
-        if (active) setOnb(true);
+        if (active) {
+          setOnb(true);
+          void tryShowAppOpenAd();
+        }
       } catch {
         if (active) setOnb(true);
       }
@@ -77,9 +92,11 @@ export default function App() {
   }, [ok]);
   useEffect(() => { refreshDueReminder().catch(() => {}); return subscribe(() => { refreshDueReminder().catch(() => {}); }); }, []);
   async function finishOnboarding() {
-    if (!(await hasPremium())) await presentPaywall();
+    setOnboardingAdsBlocked(false);
+    if (!(await hasPremium())) await presentPaywall('onboarding');
     await clearIntroPaywall();
     setOnb(true);
+    void tryShowAppOpenAd();
   }
   const hdr = { headerTitleStyle: { fontFamily: F.bold }, headerTintColor: C.ink, headerStyle: { backgroundColor: C.bg }, headerShadowVisible: false };
   let body: React.ReactNode;

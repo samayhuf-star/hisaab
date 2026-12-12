@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { PurchasesPackage } from 'react-native-purchases';
 import { Btn, C, F } from '../ui';
 import { PRIVACY_URL, TERMS_URL } from '../lib/legal';
 import { buildOffers, PlanId, PlanOffer, planDetail, purchaseCaption, purchaseCta, subscriptionDisclosure } from '../lib/plans';
@@ -17,7 +16,7 @@ function billingPlatform(): 'ios' | 'android' | 'other' {
 
 export default function PaywallScreen({ onClose, onUnlocked }: { onClose: () => void; onUnlocked: () => void }) {
   const insets = useSafeAreaInsets();
-  const [offers, setOffers] = useState<PlanOffer<PurchasesPackage>[]>(() => buildOffers<PurchasesPackage>([]));
+  const [offers, setOffers] = useState<PlanOffer[]>(() => buildOffers([]));
   const [selected, setSelected] = useState<PlanId>('yearly');
   const [ready, setReady] = useState(!isConfigured());
   const [busy, setBusy] = useState(false);
@@ -41,14 +40,13 @@ export default function PaywallScreen({ onClose, onUnlocked }: { onClose: () => 
       Alert.alert('Purchases unavailable', 'Purchases are not available in this build.');
       return;
     }
-    const pkg = offer.storePackage;
-    if (!pkg) {
+    if (!offer.storeProduct) {
       Alert.alert('Plan unavailable', 'This plan is not available to purchase yet. Try another plan, or restore a previous purchase.');
       return;
     }
     setBusy(true);
     try {
-      const unlocked = await purchasePlan(pkg);
+      const unlocked = await purchasePlan(offer);
       if (unlocked) onUnlocked();
       else Alert.alert('Premium not active', 'The purchase finished, but Premium is not active yet. Try Restore Purchases.');
     } catch (error) {
@@ -78,7 +76,7 @@ export default function PaywallScreen({ onClose, onUnlocked }: { onClose: () => 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <Text style={{ fontFamily: H, fontSize: 28, color: C.ink, flex: 1 }} accessibilityRole="header">Hisaab Premium</Text>
+        <Text style={{ fontFamily: H, fontSize: 28, color: C.ink, flex: 1 }} accessibilityRole="header">Bahi Khaata Premium</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={8} style={{ minHeight: 44, minWidth: 44, alignItems: 'flex-end', justifyContent: 'center' }}>
           <Text style={{ fontFamily: F.semi, fontSize: 16, color: C.muted }}>Close</Text>
         </Pressable>
@@ -103,7 +101,7 @@ export default function PaywallScreen({ onClose, onUnlocked }: { onClose: () => 
                 <Text style={{ fontFamily: F.bold, fontSize: 16, color: C.ink }}>{item.priceLabel}</Text>
               </View>
               <Text style={{ fontFamily: F.semi, fontSize: 13, color: C.greenDark }}>
-                {item.plan.cadence ? 'Auto-renewable subscription' : 'One-time purchase'} · {item.plan.lengthLabel}
+                Auto-renewable subscription · {item.plan.lengthLabel}
               </Text>
               <Text style={{ fontFamily: F.reg, fontSize: 14, color: C.ink, lineHeight: 20 }}>{planDetail(item)}</Text>
             </Pressable>

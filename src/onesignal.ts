@@ -41,3 +41,26 @@ export function startOneSignal(appId: string | null): boolean {
 export function initOneSignal(): boolean {
   return startOneSignal(resolveOneSignalAppId(process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID, extraOneSignalAppId()));
 }
+
+/** Ask for push permission when the user turns on reminders (OneSignal + APNs/FCM). */
+export function requestOneSignalPermission(): void {
+  if (!startOneSignal(resolveOneSignalAppId(process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID, extraOneSignalAppId()))) return;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { OneSignal } = require('react-native-onesignal') as typeof import('react-native-onesignal');
+    OneSignal.Notifications.requestPermission(true);
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function syncOneSignalTags(tags: Record<string, string>): Promise<void> {
+  if (!resolveOneSignalAppId(process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID, extraOneSignalAppId())) return;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { OneSignal } = require('react-native-onesignal') as typeof import('react-native-onesignal');
+    OneSignal.User.addTags(tags);
+  } catch {
+    /* ignore */
+  }
+}

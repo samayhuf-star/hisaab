@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F, Btn, Field } from '../ui';
 import { finishOnboarding, renameFirm, activeFirm, setSetting } from '../db';
 import { isValidGstin } from '../lib/gst';
+import { logOnboardingComplete } from '../analytics';
 
 const H = 'Fraunces_700Bold';
 const TYPES = ['Shop or retail', 'Wholesale', 'Services', 'Manufacturing', 'Food and drink', 'Something else'];
@@ -49,6 +50,7 @@ export default function OnboardingScreen({ onDone }: { onDone: () => void }) {
     await setSetting('upi_id', upi.trim());
     const f = await activeFirm(); await renameFirm(f.id, name.trim());
     await finishOnboarding();
+    await logOnboardingComplete({ business_type: TYPES[type] });
     onDone();
   }
 

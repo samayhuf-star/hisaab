@@ -1,5 +1,7 @@
 import React from 'react';
 import { ScrollView, Share, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { maybeShowReportsPaywall } from '../lib/paywallMoments';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -24,6 +26,11 @@ export async function shareCsv(table: string) {
 
 export default function ReportsScreen() {
   const insets = useSafeAreaInsets();
+  useFocusEffect(
+    React.useCallback(() => {
+      void maybeShowReportsPaywall();
+    }, []),
+  );
   const week = useLive(weeklySales, [] as Awaited<ReturnType<typeof weeklySales>>);
   const m = useLive(monthTotals, { gstPaise: 0, purchasesPaise: 0, salesPaise: 0 });
   const total = week.reduce((a, b) => a + b.paise, 0);

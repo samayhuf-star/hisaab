@@ -4,7 +4,8 @@ import { C, F, Btn, Field, Card, useLive } from '../ui';
 import { listParties, recordPayment, saveItem, saveParty, getSetting, setSetting, renameFirm, listFirms, activeFirm, addFirm, switchFirm } from '../db';
 import { enableDueReminders, refreshDueReminder } from '../lib/reminders';
 import { isValidGstin } from '../lib/gst';
-import { openCustomerCenter, openPaywall, restore } from '../premium';
+import { openCustomerCenter, openPaywall, restore, rewardUnlimitedUntil } from '../premium';
+import { showRewardedForUnlimitedBills } from '../ads/initAds';
 import { PRIVACY_URL, TERMS_URL } from '../lib/legal';
 import { subscriptionDisclosure } from '../lib/plans';
 import { onScan } from '../lib/scan';
@@ -174,7 +175,17 @@ export function SettingsScreen({ navigation }: any) {
       <Field label="Add another business" value={newFirm} onChangeText={setNewFirm} placeholder="Business name" />
       <Btn kind="ghost" label="Add business" onPress={createFirm} />
       <Card><Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted }}>All your businesses share the free 50 bills a month.</Text></Card>
-      <Btn kind="ghost" label="Hisaab Premium" onPress={openPaywall} />
+      <Btn kind="ghost" label="Bahi Khaata Premium" onPress={() => openPaywall('settings')} />
+      <Btn
+        kind="ghost"
+        label="Watch ad: unlimited bills for 24 hours"
+        onPress={async () => {
+          const until = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+          const ok = await showRewardedForUnlimitedBills(() => { void rewardUnlimitedUntil(until); });
+          if (ok) Alert.alert('Unlocked', 'Unlimited bills for the next 24 hours.');
+          else Alert.alert('Ad not available', 'Try again in a little while.');
+        }}
+      />
       <Btn kind="ghost" label="Manage subscription" onPress={openCustomerCenter} />
       <Btn kind="ghost" label="Restore purchases" onPress={async () => { const r = await restore(); Alert.alert(r ? 'Premium restored' : 'Nothing to restore'); }} />
       <Card>
