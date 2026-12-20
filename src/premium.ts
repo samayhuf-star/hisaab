@@ -9,12 +9,20 @@ export const ENTITLEMENT = 'premium';
 export const FREE_BILLS_PER_MONTH = 50;
 let configured = false;
 
+const RC_ANDROID_FALLBACK = 'goog_jMwendbOnPKDwofqYfvmuuZiJfo';
+const RC_AMAZON_KEY = process.env.EXPO_PUBLIC_RC_AMAZON_KEY || 'amzn_YsOMmcUkETpoipSoIIRIBKkMqQE';
+
 export function initPurchases() {
-  const key = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : process.env.EXPO_PUBLIC_RC_ANDROID_KEY;
+  const store = (process.env.EXPO_PUBLIC_STORE || '').trim().toLowerCase();
+  const useAmazon = Platform.OS === 'android' && (store === 'amazon' || process.env.EXPO_PUBLIC_USE_AMAZON === 'true');
+  if (Platform.OS === 'android' && (store === 'samsung' || store === 'huawei')) return;
+  const key = Platform.OS === 'ios'
+    ? process.env.EXPO_PUBLIC_RC_IOS_KEY
+    : (useAmazon ? RC_AMAZON_KEY : (process.env.EXPO_PUBLIC_RC_ANDROID_KEY || RC_ANDROID_FALLBACK));
   if (!key || configured) return;
   try {
     if (__DEV__) Purchases.setLogLevel(Purchases.LOG_LEVEL.DEBUG);
-    Purchases.configure({ apiKey: key });
+    Purchases.configure(useAmazon ? { apiKey: key, useAmazon: true } : { apiKey: key });
     if (Platform.OS === 'ios') Purchases.enableAdServicesAttributionTokenCollection();
     configured = true;
     // Pro stops every ad at once (Android shows ads by default; the listener also fires after purchase and restore).
