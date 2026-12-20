@@ -6,11 +6,13 @@ import * as Sharing from 'expo-sharing';
 import { C, F, Btn, Card, Chip, useLive } from '../ui';
 import { getInvoice, getSetting, recordPayment } from '../db';
 import { buildUpiLink, formatRupees } from '../lib/format';
+import { maybeShowInterstitial } from '../ads';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
 
 export default function ShareScreen({ route, navigation }: any) {
   const id = route.params.id as number;
+  React.useEffect(() => () => { maybeShowInterstitial(); }, []); // natural pause: after the bill screen is closed
   const data = useLive(() => getInvoice(id), null as Awaited<ReturnType<typeof getInvoice>>);
   const biz = useLive(() => getSetting('business_name'), '');
   const gstin = useLive(() => getSetting('gstin'), '');

@@ -15,6 +15,7 @@ import VoiceAssistant from './src/components/VoiceAssistant';
 import ScanScreen from './src/screens/ScanScreen';
 import { C, F, Icon } from './src/ui';
 import { hasPremium, initPurchases } from './src/premium';
+import { BannerSlot, initAds } from './src/ads';
 import { initOneSignal } from './src/onesignal';
 import { presentPaywall } from './src/paywallBridge';
 import PaywallHost from './src/components/PaywallHost';
@@ -28,6 +29,7 @@ import BackupScreen from './src/screens/BackupScreen';
 import { AddItemScreen, AddPartyScreen, PaymentScreen, SettingsScreen } from './src/screens/FormScreens';
 
 initPurchases();
+initAds(); // Android only (no-op on iOS)
 initOneSignal();
 
 const navRef = createNavigationContainerRef<any>();
@@ -110,7 +112,8 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <PaywallHost>
-        {body}
+        <View style={{ flex: 1 }}>{body}</View>
+        <BannerSlot />
         <StatusBar style="dark" />
       </PaywallHost>
     </SafeAreaProvider>

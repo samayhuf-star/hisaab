@@ -5,6 +5,7 @@ import { PurchasesPackage } from 'react-native-purchases';
 import { Btn, C, F } from '../ui';
 import { PRIVACY_URL, TERMS_URL } from '../lib/legal';
 import { buildOffers, PlanId, PlanOffer, planDetail, purchaseCaption, purchaseCta, subscriptionDisclosure } from '../lib/plans';
+import { ANDROID_FREE_WITH_ADS } from '../ads';
 import { FREE_BILLS_PER_MONTH, isConfigured, loadPlanOffers, purchaseErrorMessage, purchasePlan, purchaseWasCancelled, restore } from '../premium';
 
 const H = 'Fraunces_700Bold';
@@ -85,7 +86,7 @@ export default function PaywallScreen({ onClose, onUnlocked }: { onClose: () => 
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: insets.bottom + 24, gap: 12 }}>
         <Text style={{ fontFamily: F.reg, fontSize: 16, color: C.muted, lineHeight: 23 }}>
-          Unlimited bills. The free plan includes {FREE_BILLS_PER_MONTH} bills a month. Parties, items, reports, and backups stay included.
+          {ANDROID_FREE_WITH_ADS ? 'Remove all ads. Every feature, including unlimited bills, is already free on Android; Premium turns the ads off.' : `Unlimited bills. The free plan includes ${FREE_BILLS_PER_MONTH} bills a month. Parties, items, reports, and backups stay included.`}
         </Text>
         {offers.map((item) => {
           const on = item.plan.id === offer?.plan.id;

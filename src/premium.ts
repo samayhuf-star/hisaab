@@ -3,6 +3,7 @@ import Purchases, { CustomerInfo, PURCHASES_ERROR_CODE, PurchasesPackage } from 
 import RevenueCatUI from 'react-native-purchases-ui';
 import { buildOffers, collectPackages, PlanOffer } from './lib/plans';
 import { presentPaywall } from './paywallBridge';
+import { ANDROID_FREE_WITH_ADS, setAdsHidden, shouldHideAds } from './ads';
 
 export const ENTITLEMENT = 'premium';
 export const FREE_BILLS_PER_MONTH = 50;
@@ -16,6 +17,9 @@ export function initPurchases() {
     Purchases.configure({ apiKey: key });
     if (Platform.OS === 'ios') Purchases.enableAdServicesAttributionTokenCollection();
     configured = true;
+    // Pro stops every ad at once (Android shows ads by default; the listener also fires after purchase and restore).
+    Purchases.addCustomerInfoUpdateListener((c) => setAdsHidden(shouldHideAds(isPremium(c))));
+    Purchases.getCustomerInfo().then((c) => setAdsHidden(shouldHideAds(isPremium(c)))).catch(() => {});
   } catch { /* app still works on free tier */ }
 }
 
@@ -58,6 +62,7 @@ export async function purchasePlan(pkg: PurchasesPackage): Promise<boolean> {
 
 /** Shows the paywall when the free limit is hit. Returns true if the user may continue. */
 export async function ensureCanBill(billsThisMonth: number): Promise<boolean> {
+  if (ANDROID_FREE_WITH_ADS) return true; // Android: every feature is free with ads; Premium only removes the ads
   if (billsThisMonth < FREE_BILLS_PER_MONTH) return true;
   if (!configured) return true; // no key in this build: never block the user
   if (await hasPremium()) return true;
