@@ -175,11 +175,11 @@ export function SettingsScreen({ navigation }: any) {
       <Field label="Add another business" value={newFirm} onChangeText={setNewFirm} placeholder="Business name" />
       <Btn kind="ghost" label="Add business" onPress={createFirm} />
       {ANDROID_FREE_WITH_ADS ? null : <Card><Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted }}>All your businesses share the free 50 bills a month.</Text></Card>}
-      <Btn kind="ghost" label={ANDROID_FREE_WITH_ADS ? 'Remove ads (Hisaab Premium)' : 'Hisaab Premium'} onPress={openPaywall} />
-      <Btn kind="ghost" label="Manage subscription" onPress={openCustomerCenter} />
-      <Btn kind="ghost" label="Restore purchases" onPress={async () => { const r = await restore(); Alert.alert(r ? 'Premium restored' : 'Nothing to restore'); }} />
+      {!ANDROID_FREE_WITH_ADS && <Btn kind="ghost" label="Hisaab Premium" onPress={openPaywall} />}
+      {!ANDROID_FREE_WITH_ADS && <Btn kind="ghost" label="Manage subscription" onPress={openCustomerCenter} />}
+      {!ANDROID_FREE_WITH_ADS && <Btn kind="ghost" label="Restore purchases" onPress={async () => { const r = await restore(); Alert.alert(r ? 'Premium restored' : 'Nothing to restore'); }} />}
       <Card>
-        <Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted, lineHeight: 18 }}>{subscriptionDisclosure(Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'other')}</Text>
+        {!ANDROID_FREE_WITH_ADS && <Text style={{ fontFamily: F.reg, fontSize: 12, color: C.muted, lineHeight: 18 }}>{subscriptionDisclosure(Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'other')}</Text>}
         <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
           <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL(TERMS_URL)}><Text style={{ fontFamily: F.semi, fontSize: 12, color: C.green }}>Terms of Use</Text></Pressable>
           <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL(PRIVACY_URL)}><Text style={{ fontFamily: F.semi, fontSize: 12, color: C.green }}>Privacy Policy</Text></Pressable>

@@ -15,7 +15,7 @@ import VoiceAssistant from './src/components/VoiceAssistant';
 import ScanScreen from './src/screens/ScanScreen';
 import { C, F, Icon } from './src/ui';
 import { hasPremium, initPurchases } from './src/premium';
-import { BannerSlot, initAds } from './src/ads';
+import { ANDROID_FREE_WITH_ADS, BannerSlot, initAds } from './src/ads';
 import { initOneSignal } from './src/onesignal';
 import { presentPaywall } from './src/paywallBridge';
 import PaywallHost from './src/components/PaywallHost';
@@ -63,7 +63,7 @@ export default function App() {
         const done = await isOnboarded();
         if (!active) return;
         if (!done) { setOnb(false); return; }
-        if ((await introPaywallPending()) && !(await hasPremium())) {
+        if (!ANDROID_FREE_WITH_ADS && (await introPaywallPending()) && !(await hasPremium())) {
           if (!active) return;
           await presentPaywall();
           if (!active) return;
@@ -79,7 +79,7 @@ export default function App() {
   }, [ok]);
   useEffect(() => { refreshDueReminder().catch(() => {}); return subscribe(() => { refreshDueReminder().catch(() => {}); }); }, []);
   async function finishOnboarding() {
-    if (!(await hasPremium())) await presentPaywall();
+    if (!ANDROID_FREE_WITH_ADS && !(await hasPremium())) await presentPaywall();
     await clearIntroPaywall();
     setOnb(true);
   }

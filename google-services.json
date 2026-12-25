@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "313917429867",
+    "project_id": "krosz-apps",
+    "storage_bucket": "krosz-apps.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:313917429867:android:660063c4e18fa7dc10f92e",
+        "android_client_info": {
+          "package_name": "com.samay.hisaab"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAQCJ0NESV9ijf6XQB3KcKHvf5G_LYTJXA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,7 +1,8 @@
 const storeProfiles = new Set(['production', 'preview']);
 
 const ADMOB_ANDROID_APP_ID = 'ca-app-pub-1744216572388334~4656924016';
-const ANDROID_VERSION_CODE = 4;
+const ANDROID_VERSION_CODE = 5;
+const ANDROID_VERSION_NAME = '1.1.0';
 const ONESIGNAL_APP_ID = '76710351-f07a-47af-afee-275a0679441f';
 
 /** OneSignal plugin first, with APNs mode matching the EAS profile. */
@@ -24,7 +25,8 @@ module.exports = ({ config }) => {
   return {
     ...config,
     // Android is free with ads: AdMob plugin + versionCode only for non-iOS builds; iOS config is unchanged.
-    android: androidAds ? { ...config.android, versionCode: ANDROID_VERSION_CODE } : config.android,
+    android: androidAds ? { ...config.android, versionCode: ANDROID_VERSION_CODE, googleServicesFile: './google-services.json' } : config.android,
+    ...(androidAds ? { version: ANDROID_VERSION_NAME } : {}),
     ios: {
       ...config.ios,
       infoPlist: {
